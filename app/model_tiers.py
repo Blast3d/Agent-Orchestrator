@@ -3,7 +3,9 @@ from copy import deepcopy
 import json
 from pathlib import Path
 
+from antigravity_models import NEON, CARBON
 from paths import CONFIG
+from worker_models import CURRENT_CODEX, CODEX_REQUESTS, EFFORTS, EXACT, MODEL_NAMES, supports_codex, visible_codex
 
 TIERS = ('best', 'balanced', 'economy')
 FAMILY_WORKERS = {
@@ -14,23 +16,24 @@ FAMILY_WORKERS = {
 }
 DEFAULT_LADDERS = {
     'codex': {
-        'best': {'model': 'astra', 'effort': 'medium'},
+        'best': {'model': CURRENT_CODEX['astra'], 'effort': 'ultra'},
         'balanced': {'model': 'sol', 'effort': 'medium'},
         'economy': {'model': 'sol', 'effort': 'low'},
     },
     'claude': {
-        'best': {'model': 'opus', 'effort': 'medium'},
+        'best': {'model': 'claude-opus-5-5', 'effort': 'max'},
         'balanced': {'model': 'sonnet', 'effort': 'medium'},
         'economy': {'model': 'haiku', 'effort': 'low'},
     },
     'grok': {
-        'best': {'model': 'grok-4.6', 'effort': 'medium'},
+        'best': {'model': 'grok-4.6', 'effort': 'high'},
         'balanced': {'model': 'grok-4.6', 'effort': 'low'},
         'economy': {'model': 'grok-4.6', 'effort': 'low'},
     },
     'gemini': {
-        tier: {'model': 'gemini-3.8-flash-high', 'effort': None}
-        for tier in TIERS
+        'best': {'model': NEON, 'effort': None},
+        'balanced': {'model': CARBON, 'effort': None},
+        'economy': {'model': 'gemini-3.8-flash-high', 'effort': None},
     },
 }
 
@@ -88,12 +91,16 @@ def validate_selection(worker, model, effort, config=None):
         if worker == 'gemini':
             if effort is not None:
                 raise ValueError('Gemini does not accept a reasoning effort')
-        elif effort not in ('low', 'medium', 'high'):
-            raise ValueError('Reasoning effort must be low, medium or high')
+        elif effort not in EFFORTS[worker]:
+            raise ValueError('Unsupported reasoning effort for ' + worker)
 
         if worker == 'codex':
             from codex_worker import select_codex_model
-            select_codex_model(model)
+            resolved = select_codex_model(model)
+            if not supports_codex(resolved, effort):
+                raise ValueError(f'{resolved} does not support {effort} effort')
+            if effort not in visible_codex().get(resolved, ()):
+                raise ValueError(f'{resolved} at {effort} effort is unavailable in the Codex catalog')
         elif worker == 'claude':
             from claude_models import require_model_allowed
             # Always consult the current route policy, even with injected config.
@@ -119,7 +126,7 @@ def validate_selection(worker, model, effort, config=None):
             allowed, command_model = _gemini_models()
             if model not in allowed:
                 raise ValueError('Gemini model has not been verified: ' + model)
-            if model != command_model:
+            if model not in (command_model, NEON, CARBON, 'gemini-3.8-flash-high'):
                 raise ValueError(
                     'Gemini transport cannot select the requested model: ' + model
                 )
@@ -146,7 +153,7 @@ def _merge_overrides(values, overrides):
             if worker == 'gemini':
                 if effort is not None:
                     raise ValueError('Gemini tier effort must be null')
-            elif effort not in ('low', 'medium', 'high'):
+            elif effort not in EFFORTS[worker]:
                 raise ValueError('Invalid tier reasoning effort')
             values[worker][tier] = merged
 
@@ -188,6 +195,36 @@ def ladders(config=None):
     return Ladders(values, reasons, validation)
 
 
+def exact_label(model, effort):
+    name = MODEL_NAMES[model]
+    return name + ' · ' + effort.title() if effort else name
+
+
+def selection_for(table, worker, key, config=None):
+    """Resolve a saved identifier without treating a pin as an adaptive tier."""
+    if key in TIERS:
+        return table[worker][key], table.validation[worker][key]
+    model, effort = EXACT[worker][key]
+    return {'model': model, 'effort': effort}, validate_selection(worker, model, effort, config)
+
+
+def picker_options(config=None):
+    """One source for both selectors. Preset labels follow configured overrides."""
+    table = ladders(config)
+    result = {}
+    for family, worker in FAMILY_WORKERS.items():
+        rows = []
+        for key in (*TIERS, *EXACT[worker]):
+            item, (available, reason) = selection_for(table, worker, key, config)
+            model = item['model']
+            if worker == 'codex':
+                model = CODEX_REQUESTS.get(model, model)
+            rows.append({'id': key, 'model': model, 'name': MODEL_NAMES.get(model, model),
+                         'effort': item['effort'], 'available': available, 'reason': reason})
+        result[family] = rows
+    return result
+
+
 def _mix_tier(mix, family):
     if not isinstance(mix, dict):
         raise ValueError('Mix must be an object')
@@ -195,7 +232,7 @@ def _mix_tier(mix, family):
     if not isinstance(tiers, dict):
         raise ValueError('Mix tiers must be an object')
     value = tiers.get(family)
-    if value is not None and value not in TIERS:
+    if value is not None and value not in TIERS and value not in EXACT[FAMILY_WORKERS[family]]:
         raise ValueError('Invalid mix tier for ' + family)
     return value
 
@@ -241,26 +278,26 @@ def resolve(worker, tier=None, *, run_dir=None, config=None,
     if selected is None:
         selected, source = 'best', 'default'
 
-    verified, reason = table.validation[worker][selected]
+    selection, (verified, reason) = selection_for(table, worker, selected, config)
     if reason:
         reasons.append(reason)
     return {
         'tier': selected,
-        **table[worker][selected],
+        **selection,
         'source': source,
         'verified': verified,
         'reason': '; '.join(reasons) or None,
     }
 
 
-def resolve_request(worker, tier=None, *, model=None, effort=None, run_dir=None,
+def resolve_request(worker, tier=None, *, model=None, effort=None, run_dir=None, size=None,
                     config=None, read_run=None, read_global=None):
     """Dispatcher adapter for legacy explicit model and effort flags."""
     if tier is None and model is not None:
         selection = {
             'tier': None,
             'model': model,
-            'effort': effort if effort is not None else 'medium',
+            'effort': None if worker == 'gemini' else (effort if effort is not None else 'medium'),
             'source': 'explicit',
             'verified': False,
             'reason': None,
@@ -284,18 +321,52 @@ def resolve_request(worker, tier=None, *, model=None, effort=None, run_dir=None,
         selection['verified'] = selection['verified'] and verified
         messages = [selection['reason'], reason, 'Explicit effort override']
         selection['reason'] = '; '.join(item for item in messages if item)
+    elif (worker == 'claude' and tier is None and selection['tier'] in TIERS
+          and size in ('tiny', 'small')
+          and selection['model'] == 'claude-opus-5-5' and selection['effort'] in ('xhigh', 'max')):
+        selection['previous_effort'] = selection['effort']
+        selection['effort'] = 'medium'
+        selection['reason'] = '; '.join(filter(None, (
+            selection['reason'], 'Opus 5.5 uses medium effort for short automatic assignments')))
     return selection
+
+
+def model_evidence(worker, requested, payload):
+    """A billing breakdown may include auxiliary models alongside the requested one."""
+    actual = payload.get('model')
+    usage = payload.get('modelUsage')
+    metered = list(usage) if isinstance(usage, dict) else []
+    def matches(model):
+        if model == requested:
+            return True
+        if worker == 'grok' and requested == 'grok-4.6':
+            return model == 'grok-4.6-build'
+        if worker == 'claude' and requested in ('sonnet', 'haiku', 'opus'):
+            return model.startswith('claude-' + requested + '-')
+        return False
+    if isinstance(actual, str) and actual:
+        status = 'observed' if matches(actual) else 'mismatch'
+    elif metered:
+        status = 'metered' if any(matches(model) for model in metered) else 'mismatch'
+    else:
+        status = 'configured_only'
+    return {'requested': requested, 'reported': actual, 'metered_models': metered, 'status': status}
 
 
 def labels(config=None):
     table = ladders(config)
     names = {
-        'astra': 'GPT-6-Astra',
-        'sol': 'GPT-6-Sol',
+        'gpt-6.3-astra': 'GPT-6.3-Astra',
+        'gpt-6.2-astra': 'GPT-6.2-Astra',
+        'claude-opus-5-5': 'Claude Opus 5.5',
+        'astra': 'GPT-6.3-Astra',
+        'sol': 'GPT-6.2-Sol',
         'opus': 'Claude Opus',
         'sonnet': 'Claude Sonnet',
         'haiku': 'Claude Haiku',
         'grok-4.6': 'Grok 4.6',
+        'gemini-4-neon-xhigh': 'Gemini 4 Neon XHigh',
+        'gemini-4-carbon-high': 'Gemini 4 Carbon High',
         'gemini-3.8-flash-high': 'Gemini 3.8 Flash High',
     }
     result = {}
@@ -322,7 +393,7 @@ def main(argv=None):
                                               reason=table.validation[worker][tier][1])
                                    for tier, selection in tiers.items()}
                           for worker, tiers in table.items()},
-              'labels': labels(), 'reasons': list(table.reasons), 'model_calls': 0}
+              'labels': labels(), 'model_choices': picker_options(), 'reasons': list(table.reasons), 'model_calls': 0}
     if args.json:
         print(json.dumps(report, indent=2))
     else:

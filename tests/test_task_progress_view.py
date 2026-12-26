@@ -123,6 +123,42 @@ class TaskProgressViewTests(unittest.TestCase):
         self.assertEqual(row['progress']['timeout_seconds'], 600)
         self.assertTrue(row['progress']['timeout_known'])
 
+    def test_canonical_idle_snapshot_overrides_an_older_local_snapshot(self):
+        job = 'e1' + 'f' * 30
+        folder = self.work(job)
+        (folder / 'execution-progress.json').write_text(json.dumps({
+            'state': 'answering', 'process_status': 'running', 'elapsed_s': 90,
+            'timeout_policy': 'inactivity', 'timeout_seconds': 60,
+            'last_activity_s': 87, 'idle_for_s': 3,
+        }), encoding='utf-8')
+        row = self.enrich(_row(job), {
+            'timeout_policy': 'size-default', 'timeout_seconds': 60,
+            'error': 'idle_timeout', 'execution_progress': {
+                'timeout_policy': 'inactivity', 'process_status': 'idle_timeout',
+                'elapsed_s': 147, 'last_activity_s': 87, 'idle_for_s': 60,
+            },
+        })
+        self.assertEqual(row['progress']['timeout_policy'], 'inactivity')
+        self.assertEqual(row['progress']['process_status'], 'idle_timeout')
+        self.assertEqual(row['progress']['elapsed_s'], 147)
+        self.assertEqual(row['progress']['last_activity_s'], 87)
+        self.assertEqual(row['progress']['idle_for_s'], 60)
+        self.assertEqual(row['notices'], [])
+
+    def test_inactivity_policy_survives_missing_snapshot_and_rejects_bad_measurements(self):
+        job = 'e2' + 'f' * 30
+        row = self.enrich(_row(job), {
+            'execution_timeout_policy': 'inactivity', 'timeout_seconds': 60,
+            'execution_progress': {'idle_for_s': True, 'last_activity_s': -1,
+                                   'process_status': 'terminal_cleanup', 'local_process_terminated': False},
+        })
+        self.assertEqual(row['progress']['timeout_policy'], 'inactivity')
+        self.assertEqual(row['progress']['process_status'], 'terminal_cleanup')
+        self.assertIs(row['progress']['local_process_terminated'], False)
+        self.assertNotIn('idle_for_s', row['progress'])
+        self.assertNotIn('last_activity_s', row['progress'])
+        self.assertFalse(row['progress']['present'])
+
     def test_invalid_size_is_not_guessed(self):
         job = 'c2' + 'c' * 30
         row = self.enrich(_row(job), {'size': 'huge', 'timeout_seconds': -4, 'status': 'running'})

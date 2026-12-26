@@ -10,8 +10,13 @@ MAX_SKILL_BYTES = 64 * 1024
 MAX_CONTEXT_BYTES = 24 * 1024
 MAX_SKILLS = 128
 MAX_PACKS = 20
+MAX_TOOLS_PER_PACK = 10
 MAX_ROOTS = 20
 MAX_SELECTED = 3
+CONTEXT_PREAMBLE = (
+    'Task-scoped skill instructions. Referenced assets need separate scoped reads/tool permission; '
+    'supplied-text workers have no tools. Current user instructions and permissions take precedence.\n'
+)
 RESERVED_IDS = {'none', 'defer', 'insufficient', 'ask_lead'}
 ID_PATTERN = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.:-]{0,49}')
 HASH_PATTERN = re.compile(r'[a-f0-9]{64}')
@@ -62,11 +67,15 @@ def _within(path, boundary, label):
 
 def _root_path(value, root):
     home = Path.home().resolve()
+    support = home / 'AppData/Roaming/Autodesk/C3D 2026/enu/Support'
+    civil = support / 'My LispRoutines/Civil3D-Scripts'
+    if not civil.is_dir():
+        civil = support / 'Civil3D-Scripts-master'
     aliases = {
         'orchestrator': root,
         'openwhispr': home / 'openwhispr',
         'library': home / 'agent-skill-library',
-        'civil3d': home / 'AppData/Roaming/Autodesk/C3D 2026/enu/Support/Civil3D-Scripts-master',
+        'civil3d': civil,
     }
     if not isinstance(value, str):
         raise ValueError('Invalid configured skill root.')
@@ -117,6 +126,19 @@ def _manifest(root):
         if (not isinstance(required_roots, list) or len(required_roots) > MAX_ROOTS
                 or any(not isinstance(name, str) or name not in resolved_roots for name in required_roots)):
             raise ValueError('Invalid pack roots.')
+        tools = pack.get('tools', [])
+        if not isinstance(tools, list) or len(tools) > MAX_TOOLS_PER_PACK:
+            raise ValueError('Tool list exceeds limits.')
+        tool_names = set()
+        for tool in tools:
+            if (not isinstance(tool, dict) or set(tool) != {'name', 'kind', 'purpose'}
+                    or tool['kind'] not in ('Local', 'MCP', 'Candidate')):
+                raise ValueError('Invalid tool metadata.')
+            name = _identifier(tool['name'], 'tool').casefold()
+            if name in tool_names:
+                raise ValueError('Duplicate tool name.')
+            tool_names.add(name)
+            _text(tool['purpose'], 'tool purpose', 240)
         skills = pack.get('skills')
         if not isinstance(skills, list) or len(skills) > MAX_SKILLS:
             raise ValueError('Pack skills exceed limits.')
@@ -130,7 +152,7 @@ def _manifest(root):
             if sid in skill_ids:
                 raise ValueError('Duplicate skill identifier: ' + sid)
             skill_ids.add(sid)
-            if skill.get('root') not in resolved_roots:
+            if not isinstance(skill.get('root'), str) or skill['root'] not in resolved_roots:
                 raise ValueError('Unknown skill root.')
             _relative(skill.get('path'), 'skill', skill=True)
             if skill.get('availability', 'installed') not in ('installed', 'dormant'):
@@ -233,6 +255,7 @@ def _snapshot(root, project_id):
         descriptor = {key: pack[key] for key in ('id', 'label', 'description')}
         descriptor['optional'] = pack.get('optional', False)
         descriptor['skills'] = []
+        descriptor['tools'] = pack.get('tools', [])
         for root_name in pack.get('roots', []):
             skill_root = roots[root_name]
             present = skill_root.is_dir()
@@ -287,9 +310,26 @@ def _snapshot(root, project_id):
             'packs': packs, 'warnings': warnings}, contents
 
 
+def projects(root):
+    """Expose only project IDs with a configured pack allowlist, in manifest order."""
+    _, manifest, _ = _manifest(Path(root).resolve())
+    return list(manifest['projects'])
+
+
+def _section(skill, text):
+    return '\nSkill: ' + skill['id'] + '\nLocal assets: ' + str(Path(skill['path']).parent) + '\n' + text + '\n'
+
+
 def catalog(root, project_id):
     """Return only explicitly allowed local metadata; never install or enable skills."""
-    result, _ = _snapshot(root, project_id)
+    result, contents = _snapshot(root, project_id)
+    # Include the transport wrapper in the size, without changing saved context descriptors.
+    preamble = len(CONTEXT_PREAMBLE.encode('utf-8'))
+    result.update(context_preamble_bytes=preamble, context_limit_bytes=MAX_CONTEXT_BYTES)
+    for pack in result['packs']:
+        for skill in pack['skills']:
+            size = preamble + len(_section(skill, contents[skill['id']]).encode('utf-8'))
+            skill.update(context_bytes=size, loadable=size <= MAX_CONTEXT_BYTES)
     return result
 
 
@@ -310,10 +350,7 @@ def load_selected(root, project_id, skill_ids, expected_manifest_sha256, expecte
     if result['manifest_sha256'] != expected_manifest_sha256:
         raise ValueError('Skill selection is stale; refresh the catalog and review again.')
     available = {skill['id']: skill for pack in result['packs'] for skill in pack['skills']}
-    skills, sections = [], [
-        'Task-scoped skill instructions. Referenced assets need separate scoped reads/tool permission; '
-        'supplied-text workers have no tools. Current user instructions and permissions take precedence.\n'
-    ]
+    skills, sections = [], [CONTEXT_PREAMBLE]
     for sid in skill_ids:
         if sid not in available:
             raise ValueError('Selected skill is unavailable or outside the project scope: ' + sid)
@@ -321,7 +358,7 @@ def load_selected(root, project_id, skill_ids, expected_manifest_sha256, expecte
         if descriptor['sha256'] != expected_skill_hashes[sid]:
             raise ValueError('Selected skill hash is stale: ' + sid)
         skills.append(descriptor)
-        sections.append('\nSkill: ' + sid + '\nLocal assets: ' + str(Path(descriptor['path']).parent) + '\n' + contents[sid] + '\n')
+        sections.append(_section(descriptor, contents[sid]))
     text = ''.join(sections)
     size = len(text.encode('utf-8'))
     if size > MAX_CONTEXT_BYTES:

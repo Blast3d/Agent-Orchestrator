@@ -23,9 +23,14 @@ records prepared or requested input; it cannot prove a model read or obeyed it.
 
 ## Coordinator duties
 
-Every run needs accepted work from every non-lead family: Grok (xAI), Gemini
-(Google, best verified tier) and whichever of Codex (OpenAI) or Claude (Anthropic)
-is not leading. New runs follow the user's team mix (policy schema 3): four
+Save `lead checkpoint` with your current owner, session and generation before
+delegating and after reviewing results. It checks both providers' allowance when
+a transfer is due. At 5% or less it can launch the runner-up. If the response
+shows a pending handoff or a new owner, stop coordinating and check your role.
+
+Every run needs accepted work from each family outside the lead's family.
+When Neon or Carbon leads, assign work to Codex, Claude and Grok. Both Google
+leads use the Google slider. New runs follow the user's team mix (policy schema 3): four
 linked sliders give each family, the lead included, a target share of accepted
 contribution weight, within a tolerance. The startup packet states the run's
 targets. When your own family's target is low, direct, review and integrate, and
@@ -41,6 +46,15 @@ by its actual model; JEV advice is not participation. A small edit run can use
 the lead plus one review from each non-lead family. Do not create filler jobs or
 fabricated credit. If an authorized family is unusable, record the blocker and
 keep the run held.
+
+Only the current lead decides whether a large task benefits from collaboration.
+Bind the helper plan to the exact run, owner, session and generation. Include
+the parent brief, each child's authorized task and recipient, and the exact
+ordered IDs in `selected_children`. Use an empty list for synthesis alone.
+Run `orchestrator.py helpers --run RUN --plan PLAN`. The parent synthesizes the
+selected results and cannot enlist more workers. Each stage uses the family's Best
+tier and goes through normal dispatch and review. Read `docs/antigravity-leads.md`
+for the format and the Antigravity helper and reviewer profiles.
 
 Startup records this provider policy and run-linked dispatch verifies it, even
 with project recall disabled. This requirement grants no provider access, content

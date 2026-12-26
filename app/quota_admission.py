@@ -162,6 +162,40 @@ def _window_freshness(now: datetime, observed: datetime, max_age_seconds: float,
     return 'fresh'
 
 
+def lead_remaining(quota, *, advisory):
+    """Account allowance usable for a leadership decision, before worker reservations."""
+    windows = quota.get('windows')
+    if not isinstance(windows, list) or not windows:
+        return None
+    if advisory and quota.get('reading_status') not in ('fresh', 'cached'):
+        return None
+    values = []
+    for window in windows:
+        if not isinstance(window, dict):
+            return None
+        value = window.get('remaining_pct')
+        if type(value) not in (int, float) or not math.isfinite(value) or not 0 <= value <= 100:
+            return None
+        if advisory:
+            if window.get('reset_passed') is not False:
+                return None
+            # A healthy Codex denial flag isn't a metered window.
+            if str(window.get('id', '')).endswith('-provider-block') and value == 100:
+                continue
+            if (not window.get('reset_at') and
+                    window.get('reading_age_seconds', 0) > window.get('max_age_seconds', 0)):
+                return None
+        used = window.get('displayed_used_pct')
+        if used is not None:
+            if type(used) is not int or not 0 <= used <= 100:
+                return None
+            # Use Claude's displayed account percentage for the threshold.
+            # Worker admission uses the adapter's conservative lower bound.
+            value = 100 - used
+        values.append(value)
+    return min(values) if values else None
+
+
 def evaluate_advisory(policy, data, worker, size, current_time):
     """Decide whether advisory admission should start work without blocking on stale quota."""
     _validate_policy(policy)
@@ -291,7 +325,8 @@ def evaluate_advisory(policy, data, worker, size, current_time):
         available = max(0.0, remaining - held)
         seen_windows.append({
             'id': key,
-            'remaining_pct': round(remaining, 2),
+            'remaining_pct': remaining,
+            'displayed_used_pct': rec.get('displayed_used_pct'),
             'reserved_pct': round(held, 2),
             'pending_pct': round(pending, 2),
             'unsettled_finished_pct': round(settling - counted_settling, 2),

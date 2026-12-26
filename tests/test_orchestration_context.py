@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+from unittest.mock import patch
 import sys
 import tempfile
 import unittest
@@ -48,6 +49,16 @@ class OperatingContextTests(unittest.TestCase):
         coordinator.checkpoint(state['checkpoint'], state['owner'], state['session'], state['generation'])
         with self.assertRaises(OperatingContextError):
             verify_run_startup(self.args, self.operating)
+
+    def test_native_readback_session_is_bound_at_startup_not_chosen_at_worker_completion(self):
+        native = '757d8566-fec3-4931-aed2-3fa0fd70974b'
+        state = Coordinator(self.run).read()
+        identity = {key: state[key] for key in ('owner', 'session', 'generation')}
+        with patch.dict(os.environ, {'CODEX_THREAD_ID': native}):
+            start_run(run=self.run, no_memory=True, root=self.root,
+                      context_loader=lambda: self.operating, **identity)
+        with patch.dict(os.environ, {'CODEX_THREAD_ID': 'b81c6aa4-d303-40b8-be32-13d256689655'}):
+            self.assertEqual(verify_run_startup(self.args, self.operating)['native_readback_session'], native)
 
     def test_missing_downgraded_or_foreign_family_policy_holds_dispatch(self):
         policy = {'schema_version': 1, 'minimum_families': 2, 'preferred_families': 3,

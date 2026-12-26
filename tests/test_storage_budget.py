@@ -1,6 +1,7 @@
 """Storage admission on temporary data only; no provider or local-model calls."""
 from concurrent.futures import ThreadPoolExecutor
 import json
+import math
 import os
 from pathlib import Path
 import subprocess
@@ -54,9 +55,20 @@ class StorageBudgetTests(unittest.TestCase):
     def test_defaults_and_serializable_status(self):
         result = StorageBudget(self.root).status()
         self.assertEqual(result['brain_limit_bytes'], 1024 ** 3)
-        self.assertEqual(result['total_limit_bytes'], 2 * 1024 ** 3)
+        self.assertEqual(result['total_limit_bytes'], 16 * 1024 ** 3)
         self.assertEqual(result['throttle_fraction'], 0.8)
         json.dumps(result)
+
+    def test_default_managed_headroom_includes_recovery_reserve(self):
+        budget = StorageBudget(self.root)
+        status = budget.status()
+        self.assertEqual(status['recovery_reserve_bytes'], 16 * 1024 ** 2)
+        # Project the first whole byte at or above 80% without allocating files.
+        first_hold = math.ceil(status['total_limit_bytes'] * 0.8)
+        additional = first_hold - status['projected_total_bytes']
+        self.assertEqual(budget.check(total_bytes=additional - 1)['status'], 'ready')
+        with self.assertRaisesRegex(StorageLimitError, 'headroom'):
+            budget.check(total_bytes=additional)
 
     def test_brain_reservation_is_charged_to_both_caps(self):
         budget = self.budget()

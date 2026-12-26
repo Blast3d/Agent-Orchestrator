@@ -8,10 +8,40 @@
 <title>Tasks · Orchestrator</title>
 <style>
 /*__WORKSPACE_THEME__*/
-:root{--ink:var(--ws-text);--muted:var(--ws-muted);--paper:var(--ws-bg);--card:var(--ws-surface);--line:var(--ws-line);--mint:var(--ws-good-bg);--green:var(--ws-good);--amber:var(--ws-warn);--red:var(--ws-bad);--blue:var(--ws-info);--shadow:var(--ws-shadow)}*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.55 var(--ws-font)}button,input,select{font:inherit}button,a,input,select{touch-action:manipulation}button{cursor:pointer}a{color:inherit}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid var(--ws-focus);outline-offset:4px}button:disabled{cursor:default}h1,h2,h3,p{margin:0}button{color:inherit}.skip{position:absolute;left:16px;top:-80px;z-index:50;background:var(--ws-raised);padding:12px}.skip:focus{top:12px}.topbar{background:var(--ink);color:var(--ws-bg);padding:17px max(24px,calc((100vw - 1480px)/2));display:flex;align-items:center;justify-content:space-between;gap:20px}.brand{display:flex;align-items:center;gap:11px;font-weight:650;letter-spacing:.025em}.brand-mark{width:29px;height:29px;display:grid;place-content:center;background:var(--ws-good-bg);color:var(--ink);border-radius:8px;font-size:18px}.topbar nav{display:flex;gap:25px;flex-wrap:wrap}.topbar a{font-size:13px;text-decoration:none;color:var(--ws-muted)}.topbar a[aria-current]{color:var(--ws-bg);border-bottom:2px solid var(--ws-good-line);padding-bottom:4px}.shell{max-width:1480px;margin:auto;padding:34px 28px 40px}.intro{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;margin-bottom:26px}.eyebrow{color:var(--green);font-size:11px;font-weight:800;letter-spacing:.15em;text-transform:uppercase;margin-bottom:8px}h1{font:700 clamp(30px,3.6vw,44px)/1.15 var(--ws-font);letter-spacing:-.03em;margin-bottom:10px}.subtitle{color:var(--muted);font-size:15px;max-width:640px}.snapshot{max-width:315px;padding:11px 14px;border:1px solid var(--line);border-radius:12px;font-size:12px;color:var(--muted);background:var(--ws-surface)}.snapshot strong{display:block;color:var(--ink);font-weight:650;margin-bottom:3px}.snapshot time{font-variant-numeric:tabular-nums}.snapshot>span{display:block;margin-top:3px}.groups{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-bottom:22px}.group-button{text-align:left;border:1px solid var(--line);border-radius:13px;background:var(--card);padding:15px 17px;display:flex;align-items:center;justify-content:space-between;gap:8px;box-shadow:0 3px 8px transparent}.group-button .group-name{font-size:13px;font-weight:600}.group-button .group-count{font-size:25px;font-weight:500;font-variant-numeric:tabular-nums;line-height:1.2}.group-button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:var(--ws-bg)}.group-button.attention:not([aria-pressed=true]){background:var(--ws-warn-bg);border-color:var(--ws-warn-line)}.filters{display:flex;align-items:end;gap:12px;margin-bottom:19px}.field{display:flex;flex-direction:column;gap:5px}.field label{font-size:11px;font-weight:700;color:var(--muted)}.search-field{flex:1;max-width:520px}.worker-field{min-width:185px}.field input,.field select{height:43px;border:1px solid var(--ws-line-strong);border-radius:9px;background:var(--card);padding:8px 12px;color:var(--ink);width:100%;min-width:0}.count-label{margin-left:auto;font-size:12px;color:var(--muted);padding-bottom:11px;text-align:right}.workspace{display:grid;grid-template-columns:minmax(280px,350px) minmax(0,1fr);gap:22px;align-items:start}.task-list{display:flex;flex-direction:column;gap:9px;max-height:calc(100vh - 350px);min-height:400px;overflow:auto;padding:2px 6px 8px 2px;scrollbar-width:thin}.task-card{display:block;width:100%;text-align:left;border:1px solid var(--line);border-radius:12px;background:var(--card);padding:15px 16px;position:relative}.task-card:hover{border-color:var(--ws-line-strong);background:var(--ws-raised)}.task-card[aria-pressed=true]{background:var(--ws-accent-soft);border-color:var(--ws-good-line);box-shadow:inset 3px 0 var(--ws-good)}.card-meta{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px}.worker-name{font-size:11px;font-weight:750;color:var(--green);letter-spacing:.04em;overflow-wrap:anywhere}.task-title{font-size:14px;font-weight:650;line-height:1.4;overflow-wrap:anywhere;margin-bottom:9px}.card-footer{display:flex;align-items:center;justify-content:space-between;gap:8px;color:var(--muted);font-size:10px}.chip{font-size:10px;line-height:1.4;padding:4px 7px;border-radius:5px;background:var(--ws-chip);color:var(--ws-muted);display:inline-block;max-width:100%;font-weight:650}.chip.ready,.chip.accepted{background:var(--ws-good-bg);color:var(--ws-good)}.chip.uncertain,.chip.held,.chip.unknown{background:var(--ws-warn-bg);color:var(--ws-warn)}.chip.failed,.chip.rejected{background:var(--ws-bad-bg);color:var(--ws-bad)}.attention-dot{height:7px;width:7px;background:var(--ws-warn);border-radius:50%;display:inline-block;flex-shrink:0}.detail{background:var(--card);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);min-width:0;overflow:hidden}.detail-top{padding:26px 28px 21px;border-bottom:1px solid var(--line)}.detail-meta{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px}.detail h2{font:650 26px/1.25 var(--ws-font);letter-spacing:-.02em;overflow-wrap:anywhere}.detail-worker{font-size:12px;font-weight:700;color:var(--green)}.detail-dates{display:flex;gap:8px 24px;flex-wrap:wrap;margin-top:14px;font-size:11px;color:var(--muted)}.detail-body{padding:23px 28px 26px}.next-step{padding:15px 17px;border-radius:10px;background:var(--ws-accent-soft);border:1px solid var(--ws-good-line);margin-bottom:23px}.next-step h3{font-size:12px;font-weight:750;margin-bottom:5px}.next-step p{font-size:13px;line-height:1.6;color:var(--ws-text)}.next-step p+p{margin-top:6px}.next-step .next-action{font-weight:650}.next-step.held{background:var(--ws-warn-bg);border-color:var(--ws-warn-line)}.next-step.held p{color:var(--ws-text)}.hold-technical{margin-top:10px;padding-top:10px}.hold-technical ul{margin:8px 0 0;padding-left:18px;overflow-wrap:anywhere}.notices{margin-bottom:20px}.notice{background:var(--ws-warn-bg);border-left:3px solid var(--ws-warn-line);padding:11px 13px;border-radius:0 7px 7px 0;color:var(--ws-warn);font-size:12px;margin-bottom:7px}.section-label{font-size:12px;letter-spacing:.045em;font-weight:750;margin-bottom:12px;display:flex;align-items:center;gap:10px}.section-label:after{content:"";height:1px;background:var(--line);flex:1}.answer{white-space:pre-wrap;overflow-wrap:anywhere;word-break:normal;font:14px/1.8 var(--ws-font);margin:0 0 26px;color:var(--ws-text);tab-size:4}.answer.empty{color:var(--muted);font-style:italic;font-size:13px}.review{border:1px solid var(--line);border-radius:10px;background:var(--ws-surface-2);padding:16px 18px;margin-bottom:22px}.review-note{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;line-height:1.7}.review-by{color:var(--muted);font-size:11px;margin-top:9px}.progress-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 16px;margin:0 0 8px;font-size:12px}.progress-grid dt{color:var(--muted);font-weight:650}.progress-grid dd{margin:0;overflow-wrap:anywhere}.lineage{list-style:none;margin:0 0 22px;padding:0}.lineage li{border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-bottom:8px}.lineage .muted{color:var(--muted);font-size:11px}.preview-flag{font-size:11px;color:var(--amber);margin-bottom:8px}.task-details{border-top:1px solid var(--line);padding-top:14px;font-size:11px;color:var(--muted)}.task-details summary{cursor:pointer;list-style-position:outside;margin-left:14px;padding:3px 0}.task-details dl{display:grid;grid-template-columns:100px minmax(0,1fr);gap:5px 12px;margin:12px 0 0}.task-details dt{font-weight:650}.task-details dd{margin:0;overflow-wrap:anywhere}.task-details code{user-select:all;font-size:11px}.blank{padding:60px 28px;text-align:center;color:var(--muted)}.blank-symbol{width:52px;height:52px;border-radius:15px;background:var(--ws-accent-soft);color:var(--green);display:grid;place-content:center;font-size:25px;margin:0 auto 17px}.blank h2{color:var(--ink);font:650 24px var(--ws-font);margin-bottom:11px}.blank p{font-size:13px;max-width:410px;margin:auto}.blank-list{background:var(--card);border:1px dashed var(--ws-line-strong);border-radius:12px;padding:30px 18px;text-align:center;color:var(--muted);font-size:13px}.detail-back{display:none;margin-bottom:15px;padding:8px 12px;border:1px solid var(--line);border-radius:7px;background:transparent;font-size:12px}.footer{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:19px;margin-top:26px;font-size:11px;color:var(--muted)}.footer strong{color:var(--ws-text);font-weight:650}.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}.visually-muted{color:var(--muted)}[hidden]{display:none!important}
+:root{--ink:var(--ws-text);--muted:var(--ws-muted);--paper:var(--ws-bg);--card:var(--ws-surface);--line:var(--ws-line);--mint:var(--ws-good-bg);--green:var(--ws-good);--amber:var(--ws-warn);--red:var(--ws-bad);--blue:var(--ws-info);--shadow:var(--ws-shadow)}*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.55 var(--ws-font)}button,input,select{font:inherit}button,a,input,select{touch-action:manipulation}button{cursor:pointer}a{color:inherit}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid var(--ws-focus);outline-offset:4px}button:disabled{cursor:default}h1,h2,h3,p{margin:0}button{color:inherit}.skip{position:absolute;left:16px;top:-80px;z-index:50;background:var(--ws-raised);padding:12px}.skip:focus{top:12px}.topbar{background:var(--ink);color:var(--ws-bg);padding:17px max(24px,calc((100vw - 1480px)/2));display:flex;align-items:center;justify-content:space-between;gap:20px}.brand{display:flex;align-items:center;gap:11px;font-weight:650;letter-spacing:.025em}.brand-mark{width:29px;height:29px;display:grid;place-content:center;background:var(--ws-good-bg);color:var(--ink);border-radius:8px;font-size:18px}.topbar nav{display:flex;gap:25px;flex-wrap:wrap}.topbar a{font-size:13px;text-decoration:none;color:var(--ws-muted)}.topbar a[aria-current]{color:var(--ws-bg);border-bottom:2px solid var(--ws-good-line);padding-bottom:4px}.shell{max-width:1480px;margin:auto;padding:34px 28px 40px}.intro{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;margin-bottom:26px}.eyebrow{color:var(--green);font-size:11px;font-weight:800;letter-spacing:.15em;text-transform:uppercase;margin-bottom:8px}h1{font:700 clamp(30px,3.6vw,44px)/1.15 var(--ws-font);letter-spacing:-.03em;margin-bottom:10px}.subtitle{color:var(--muted);font-size:15px;max-width:640px}.snapshot{max-width:315px;padding:11px 14px;border:1px solid var(--line);border-radius:12px;font-size:12px;color:var(--muted);background:var(--ws-surface)}.snapshot strong{display:block;color:var(--ink);font-weight:650;margin-bottom:3px}.snapshot time{font-variant-numeric:tabular-nums}.snapshot>span{display:block;margin-top:3px}.groups{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-bottom:22px}.group-button{text-align:left;border:1px solid var(--line);border-radius:13px;background:var(--card);padding:15px 17px;display:flex;align-items:center;justify-content:space-between;gap:8px;box-shadow:0 3px 8px transparent}.group-button .group-name{font-size:13px;font-weight:600}.group-button .group-count{font-size:25px;font-weight:500;font-variant-numeric:tabular-nums;line-height:1.2}.group-button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:var(--ws-bg)}.group-button.attention:not([aria-pressed=true]){background:var(--ws-warn-bg);border-color:var(--ws-warn-line)}.filters{display:flex;align-items:end;gap:12px;margin-bottom:19px}.field{display:flex;flex-direction:column;gap:5px}.field label{font-size:11px;font-weight:700;color:var(--muted)}.search-field{flex:1;max-width:520px}.worker-field{min-width:185px}.field input,.field select{height:43px;border:1px solid var(--ws-line-strong);border-radius:9px;background:var(--card);padding:8px 12px;color:var(--ink);width:100%;min-width:0}.count-label{margin-left:auto;font-size:12px;color:var(--muted);padding-bottom:11px;text-align:right}.workspace{display:grid;grid-template-columns:minmax(280px,350px) minmax(0,1fr);gap:22px;align-items:start}.task-list{display:flex;flex-direction:column;gap:9px;max-height:calc(100vh - 350px);min-height:400px;overflow:auto;padding:2px 6px 8px 2px;scrollbar-width:thin}.task-card{display:block;width:100%;text-align:left;border:1px solid var(--line);border-radius:12px;background:var(--card);padding:15px 16px;position:relative}.task-card:hover{border-color:var(--ws-line-strong);background:var(--ws-raised)}.task-card[aria-pressed=true]{background:var(--ws-accent-soft);border-color:var(--ws-good-line);box-shadow:inset 3px 0 var(--ws-good)}.card-meta{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px}.worker-name{font-size:11px;font-weight:750;color:var(--green);letter-spacing:.04em;overflow-wrap:anywhere}.task-title{font-size:14px;font-weight:650;line-height:1.4;overflow-wrap:anywhere;margin-bottom:9px}.card-footer{display:flex;align-items:center;justify-content:space-between;gap:8px;color:var(--muted);font-size:10px}.chip{font-size:10px;line-height:1.4;padding:4px 7px;border-radius:5px;background:var(--ws-chip);color:var(--ws-muted);display:inline-block;max-width:100%;font-weight:650}.chip.ready,.chip.accepted{background:var(--ws-good-bg);color:var(--ws-good)}.chip.uncertain,.chip.held,.chip.unknown{background:var(--ws-warn-bg);color:var(--ws-warn)}.chip.failed,.chip.rejected{background:var(--ws-bad-bg);color:var(--ws-bad)}.attention-dot{height:7px;width:7px;background:var(--ws-warn);border-radius:50%;display:inline-block;flex-shrink:0}.detail{background:var(--card);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);min-width:0;overflow:hidden}.detail-top{padding:26px 28px 21px;border-bottom:1px solid var(--line)}.detail-meta{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px}.detail h2{font:650 26px/1.25 var(--ws-font);letter-spacing:-.02em;overflow-wrap:anywhere}.detail-worker{font-size:12px;font-weight:700;color:var(--green)}.detail-dates{display:flex;gap:8px 24px;flex-wrap:wrap;margin-top:14px;font-size:11px;color:var(--muted)}.detail-body{padding:23px 28px 26px}.next-step{padding:15px 17px;border-radius:10px;background:var(--ws-accent-soft);border:1px solid var(--ws-good-line);margin-bottom:23px}.next-step h3{font-size:12px;font-weight:750;margin-bottom:5px}.next-step p{font-size:13px;line-height:1.6;color:var(--ws-text)}.next-step p+p{margin-top:6px}.next-step .next-action{font-weight:650}.next-step.held{background:var(--ws-warn-bg);border-color:var(--ws-warn-line)}.next-step.held p{color:var(--ws-text)}.hold-technical{margin-top:10px;padding-top:10px}.hold-technical ul{margin:8px 0 0;padding-left:18px;overflow-wrap:anywhere}.notices{margin-bottom:20px}.notice{background:var(--ws-warn-bg);border-left:3px solid var(--ws-warn-line);padding:11px 13px;border-radius:0 7px 7px 0;color:var(--ws-warn);font-size:12px;margin-bottom:7px}.section-label{font-size:12px;letter-spacing:.045em;font-weight:750;margin-bottom:12px;display:flex;align-items:center;gap:10px}.section-label:after{content:"";height:1px;background:var(--line);flex:1}.answer{white-space:pre-wrap;overflow-wrap:anywhere;word-break:normal;font:14px/1.8 var(--ws-font);margin:0 0 26px;color:var(--ws-text);tab-size:4}.answer.empty{color:var(--muted);font-style:italic;font-size:13px}.review{border:1px solid var(--line);border-radius:10px;background:var(--ws-surface-2);padding:16px 18px;margin-bottom:22px}.review-note{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;line-height:1.7}.review-by{color:var(--muted);font-size:11px;margin-top:9px}.progress-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 16px;margin:0 0 8px;font-size:12px}.progress-grid dt{color:var(--muted);font-weight:650}.progress-grid dd{margin:0;overflow-wrap:anywhere}.lineage{list-style:none;margin:0 0 22px;padding:0}.lineage li{border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-bottom:8px}.lineage .muted{color:var(--muted);font-size:11px}.preview-flag{font-size:11px;color:var(--amber);margin-bottom:8px}.task-details{border-top:1px solid var(--line);padding-top:14px;font-size:11px;color:var(--muted)}.task-details summary{cursor:pointer;list-style-position:outside;margin-left:14px;padding:3px 0}.task-details dl{display:grid;grid-template-columns:100px minmax(0,1fr);gap:5px 12px;margin:12px 0 0}.task-details dt{font-weight:650}.task-details dd{margin:0;overflow-wrap:anywhere}.task-details code{user-select:all;font-size:11px}.blank{padding:60px 28px;text-align:center;color:var(--muted)}.blank-symbol{width:52px;height:52px;border-radius:15px;background:var(--ws-accent-soft);color:var(--green);display:grid;place-content:center;font-size:25px;margin:0 auto 17px}.blank h2{color:var(--ink);font:650 24px var(--ws-font);margin-bottom:11px}.blank p{font-size:13px;max-width:410px;margin:auto}.blank-list{background:var(--card);border:1px dashed var(--ws-line-strong);border-radius:12px;padding:30px 18px;text-align:center;color:var(--muted);font-size:13px}.detail-back{display:none;margin-bottom:15px;padding:8px 12px;border:1px solid var(--line);border-radius:7px;background:transparent;font-size:12px}.footer{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:19px;margin-top:26px;font-size:11px;color:var(--muted)}.footer strong{color:var(--ws-text);font-weight:650}.pager{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:0 0 14px;font-size:13px;color:var(--muted)}.pager a{border:1px solid var(--line);border-radius:8px;padding:5px 11px;background:var(--card);text-decoration:none;font-weight:600}.pager a:hover{border-color:var(--ws-accent);background:var(--ws-raised)}.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}.visually-muted{color:var(--muted)}[hidden]{display:none!important}
 @media(min-width:1100px){.detail{position:sticky;top:20px}.detail-body{max-height:calc(100vh - 215px);overflow:auto;scrollbar-width:thin}}
 @media(max-width:1000px){.intro{align-items:start}.snapshot{max-width:250px}.group-button{padding:12px}.group-button .group-name{font-size:11px}.group-button .group-count{font-size:22px}.workspace{grid-template-columns:285px minmax(0,1fr);gap:14px}.detail-top,.detail-body{padding:21px}.shell{padding:28px 22px}.detail h2{font-size:25px}}
 @media(max-width:720px){.topbar{padding:15px 20px;align-items:start}.topbar nav{gap:14px}.brand{font-size:12px;max-width:120px;line-height:1.25}.brand-mark{flex-shrink:0}.topbar a{font-size:11px}.shell{padding:26px 17px}.intro{display:block;margin-bottom:21px}.snapshot{max-width:none;margin-top:18px;padding:9px 12px}.snapshot strong{display:inline;margin-right:8px}.snapshot span{margin-top:2px}.groups{display:flex;overflow:auto;gap:8px;padding:2px 2px 8px;margin:0 -2px 14px;scrollbar-width:thin}.group-button{flex:0 0 126px;display:block;padding:11px 13px}.group-button .group-count{display:block;margin-top:4px}.filters{flex-wrap:wrap;gap:10px}.search-field{max-width:none;flex:1 1 100%}.worker-field{flex:1;min-width:130px}.count-label{font-size:11px;margin-left:0;max-width:45%}.workspace{display:block}.task-list{max-height:440px;min-height:0;margin-bottom:18px;padding-right:2px}.detail{scroll-margin-top:12px}.detail-top,.detail-body{padding:20px}.detail-back{display:inline-block}.detail h2{font-size:27px}.detail-dates{gap:5px 13px}.answer{font-size:13px}.footer{gap:8px}.task-details dl{grid-template-columns:84px minmax(0,1fr)}.progress-grid{grid-template-columns:1fr}}
+.shell{padding-top:4px}.intro{align-items:center;margin-bottom:16px}
+.intro h1{font-size:clamp(24px,3vw,30px);margin:0 0 4px}.intro .muted{overflow-wrap:anywhere;font-size:13px}
+.snapshot.live{background:none;max-width:none;border:none;padding:0;font-size:13px}
+.snapshot.live strong{font-weight:500;color:var(--muted)}.snapshot.live strong,.snapshot.live>span{display:inline}
+.snapshot.live a{font-weight:600;margin-left:8px;color:var(--ws-accent)}
+.groups{gap:8px;margin-bottom:14px}.group-button{border-radius:10px;padding:10px 14px}
+.group-button .group-count{font-size:20px;font-weight:650}
+.group-button[aria-pressed=true]{background:var(--ws-nav-current);border-color:var(--ws-accent);color:var(--ws-accent)}
+.filters,.pager{margin-bottom:14px}.pager[hidden]{display:none}
+.task-card{padding:12px 14px}.chip{font-size:12px}.detail{box-shadow:none}
+.detail-top,.detail-body{padding:18px 20px}.detail h2{font-size:clamp(19px,2vw,23px)}
+.detail-dates,.review-by,.preview-flag,.task-details,.card-footer time{font-size:12px}
+.detail-dates{margin-top:8px}.detail-meta{margin-bottom:6px}
+.detail-body{scrollbar-gutter:stable}.detail-body .section-label{font-size:14px;color:var(--ink);letter-spacing:normal;text-transform:none}
+.detail-body .task-details{padding:0;margin-top:10px}.task-details summary{font-size:14px;font-weight:600;padding:11px 0;color:var(--ink)}
+.detail-body .answer{font-size:15px;line-height:1.6}.detail-body .answer,.detail-body .review,.next-step{margin-bottom:16px}
+.next-step{padding:12px 14px}.next-step p,.review-note{font-size:14px}
+.detail .progress-grid{grid-template-columns:minmax(120px,1fr) minmax(0,1fr)}
+.task-list{max-height:max(360px,calc(100vh - 315px))}
+@media(max-width:720px){
+ .intro{margin-bottom:12px}.snapshot.live{margin-top:6px;font-size:12px}.snapshot.live a{margin:0}
+ .groups{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;padding:0;margin:0 0 12px;overflow:visible}
+ .group-button{display:flex;padding:8px 10px;min-height:40px}.group-button:first-child{grid-column:1/-1}
+ .group-button .group-name{font-size:12px}.group-button .group-count{margin:0;font-size:16px}
+ .pager{gap:6px;margin-bottom:10px}.pager a{padding:6px 10px}
+ .task-list{max-height:42vh;min-height:0}.detail-top,.detail-body{padding:14px}
+ .detail-dates{display:grid}.detail-back{margin-bottom:10px}
+ .detail .progress-grid{grid-template-columns:1fr}.worker-field select{width:100%}
+}
+@media(forced-colors:active){.group-button[aria-pressed=true],.task-card[aria-pressed=true]{border:2px solid Highlight}}
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
 @media print{body{background:#fff}.topbar,.groups,.filters,.task-list,.footer,.detail-back,.snapshot span{display:none!important}.shell{padding:0}.workspace{display:block}.detail{border:0;box-shadow:none}.detail-body{max-height:none!important;overflow:visible!important}.intro{margin-bottom:16px}.detail-top,.detail-body{padding:12px 0}.task-details{display:none}.next-step,.review{break-inside:avoid}.answer{font-size:11px}}
 </style>
@@ -19,12 +49,14 @@
 <body>
 <a class="skip" href="#tasks-heading">Skip to tasks</a>
 <main class="shell">
-  <div class="intro"><div><p class="eyebrow">Tasks</p><h1>Your task inbox.</h1><p class="subtitle">See what came back, what needs a check, and where to pick up next.</p></div><div class="snapshot"><strong><span id="snapshot-kind">Saved view</span> · <time id="generated-time">Time unavailable</time></strong><span id="snapshot-note">Reopen Open Task Inbox.cmd, or open Tasks from the Orchestrator, for the latest saved results. This page is not a live connection.</span></div></div>
+  <div class="intro"><div><h1>Task inbox</h1><p class="muted"><span id="task-scope"></span> <a id="all-tasks" href="/tasks" hidden>Show all tasks</a></p></div>
+    <div class="snapshot"><strong><span id="snapshot-kind">Saved view</span> · <time id="generated-time">Time unavailable</time></strong><span id="snapshot-note">Open Tasks from the Orchestrator or regenerate this offline inbox for the latest results.</span></div>
+  </div>
   <div class="groups" id="groups" role="group" aria-label="Filter tasks by progress"></div>
-  <p id="task-scope" class="muted"></p><p><a id="all-tasks" href="/tasks" hidden>Show all tasks</a></p>
-  <div class="filters"><div class="field search-field"><label for="search">Find a task or something in its answer</label><input id="search" type="search" placeholder="Search your saved work…" autocomplete="off"></div><div class="field worker-field"><label for="worker">Who worked on it</label><select id="worker"><option value="">Every worker</option></select></div><p id="count-label" class="count-label" aria-live="polite"></p></div>
+  <nav id="pager" class="pager" aria-label="Task pages" hidden></nav>
+  <div class="filters"><div class="field search-field"><label for="search">Search tasks and answers</label><input id="search" type="search" placeholder="Title, answer, worker or ID" autocomplete="off"></div><div class="field worker-field"><label for="worker">Worker</label><select id="worker"><option value="">Every worker</option></select></div><p id="count-label" class="count-label" aria-live="polite"></p></div>
   <div class="workspace"><section aria-labelledby="tasks-heading"><h2 id="tasks-heading" class="sr-only" tabindex="-1">Saved tasks, newest first</h2><div class="task-list" id="task-list"></div></section><section id="detail" class="detail" aria-label="Selected task"></section></div>
-  <footer class="footer"><span><strong>Your saved work, in one place.</strong> Reading this inbox makes no changes to tasks or allowances.</span><span id="warning-summary"></span></footer>
+  <footer class="footer"><span>Reading this inbox makes no changes to tasks or allowances.</span><span id="warning-summary"></span></footer>
 </main>
 <script id="inbox-data" type="application/json">__TASK_INBOX_DATA__</script>
 <script>
@@ -49,7 +81,11 @@ const searchBlob = task => {
 };
 byId('generated-time').textContent = dateLabel(data.generated_at);
 byId('generated-time').dateTime = data.generated_at || '';
-if (data.live === true) { byId('snapshot-kind').textContent = 'Loaded'; byId('snapshot-note').textContent = 'Reload this page for the latest saved results. Reading it changes nothing.'; }
+if (data.live === true) {
+  const refresh=make('a','','Refresh tasks');refresh.href=location.href;
+  byId('snapshot-note').parentElement.classList.add('live');
+  byId('snapshot-kind').textContent='Loaded';byId('snapshot-note').replaceChildren(refresh);
+}
 const pct = value => Number(value).toLocaleString(undefined,{maximumFractionDigits:1});
 const ageText = seconds => seconds < 60 ? 'under a minute' : seconds < 3600 ? Math.floor(seconds/60) + ' min' : seconds < 172800 ? Math.floor(seconds/3600) + ' h' : Math.floor(seconds/86400) + ' days';
 // One plain sentence with the hold-time snapshot; raw window IDs stay in Technical details.
@@ -66,6 +102,26 @@ function hashTask(){ const match = /(?:^|&)task=([a-f0-9]{32})(?:&|$)/.exec(loca
 const workers = [...new Set(tasks.map(task => task.worker))].sort((a,b) => workerLabel(a).localeCompare(workerLabel(b)));
 workers.forEach(worker => { const option = make('option', '', workerLabel(worker)); option.value = worker; byId('worker').append(option); });
 byId('warning-summary').textContent = data.warnings ? `${data.warnings} ${data.warnings === 1 ? 'task needs its' : 'tasks need their'} saved files or follow-up steps checked.` : 'Answers stay separate from their review decisions.';
+function renderPager(){
+  const p = data.pagination;
+  const host = byId('pager');
+  if (!p || p.pages <= 1) { host.hidden = true; return; }
+  host.hidden = false;
+  host.replaceChildren();
+  const link = (text, params) => {
+    const q = new URLSearchParams(location.search);
+    q.delete('page'); q.delete('all');
+    for (const [k, v] of Object.entries(params)) q.set(k, String(v));
+    const a = make('a', '', text);
+    a.href = '/tasks' + (q.size ? '?' + q.toString() : '');
+    return a;
+  };
+  host.append(make('span','','Page '+p.page+' of '+p.pages+' · Filters apply to this page'));
+  if (p.page > 1) host.append(link('← Previous', {page: p.page - 1}));
+  if (p.page < p.pages) host.append(link('Next →', {page: p.page + 1}));
+  host.append(link('Load all ' + p.total, {all: 1}));
+}
+renderPager();
 function renderGroups(){
   byId('groups').replaceChildren();
   groupNames.forEach(group => {
@@ -92,7 +148,21 @@ function renderList(){
     const footer = make('div','card-footer');footer.append(make('span','chip '+task.state,task.label));
     const time = make('time','',dateLabel(task.updated_at,true));if(task.updated_at)time.dateTime=task.updated_at;footer.append(time);
     button.append(meta,make('div','task-title',task.title),footer);
-    button.addEventListener('click',()=>{selectedId=task.id;document.querySelectorAll('.task-card').forEach(node=>node.setAttribute('aria-pressed',String(node.dataset.taskId===selectedId)));renderDetail();if(matchMedia('(max-width:720px)').matches){byId('detail-heading').focus({preventScroll:true});byId('detail').scrollIntoView({behavior:'auto',block:'start'});}});
+    button.addEventListener('click',()=>{
+      selectedId=task.id;
+      document.querySelectorAll('.task-card').forEach(node=>node.setAttribute('aria-pressed',String(node.dataset.taskId===selectedId)));
+      if(data.live){
+        const address=new URL(location.href);
+        address.hash='task='+task.id;
+        history.replaceState(null,'',address);
+        byId('snapshot-note').firstChild.href=address.href;
+      }
+      renderDetail();
+      if(matchMedia('(max-width:720px)').matches){
+        byId('detail-heading').focus({preventScroll:true});
+        byId('detail').scrollIntoView({behavior:'auto',block:'start'});
+      }
+    });
     byId('task-list').append(button);
   });
   renderDetail();
@@ -102,10 +172,30 @@ function appendMetric(list, label, value){
   list.append(make('dt','',label));
   list.append(make('dd','',String(value)));
 }
+function appendTimeoutMetrics(grid, progress){
+  const inactivity = progress.timeout_policy === 'inactivity';
+  appendMetric(grid, inactivity ? 'Recorded inactivity limit' : 'Recorded deadline',
+    progress.timeout_known ? progress.timeout_seconds + ' seconds' : 'Not recorded');
+  if (inactivity && progress.idle_for_s !== undefined) {
+    appendMetric(grid, 'Inactivity when saved', progress.idle_for_s + ' seconds');
+  }
+  if (inactivity && progress.last_activity_s !== undefined) {
+    appendMetric(grid, 'Last activity after execution started', progress.last_activity_s + ' seconds');
+  }
+  const status = {
+    timeout: 'Fixed deadline reached',
+    idle_timeout: 'Inactivity limit reached',
+    terminal_cleanup: 'Final result received. Local cleanup attempted.'
+  }[progress.process_status] || progress.process_status;
+  if (progress.present || status) appendMetric(grid, 'Recorded process status', status || 'Not recorded');
+  if (progress.process_status === 'terminal_cleanup' && typeof progress.local_process_terminated === 'boolean') {
+    appendMetric(grid, 'Local process stop', progress.local_process_terminated ? 'Confirmed' : 'Unconfirmed');
+  }
+}
 function renderDetail(){
   const detail = byId('detail');detail.replaceChildren();
   const task = tasks.find(item=>item.id===selectedId);
-  if(!task){const blank=make('div','blank');blank.append(make('div','blank-symbol','✦'),make('h2','',tasks.length?'A little room to look.':'Ready when you are.'),make('p','',tasks.length?'Choose another filter to find a saved task and read its answer.':'Once an agent task is saved, reopen Task Inbox to see its progress, answer, and review here.'));detail.append(blank);return;}
+  if(!task){const blank=make('div','blank');blank.append(make('h2','',tasks.length?'No matching tasks':'No saved tasks'),make('p','',tasks.length?'Try another filter or clear the search.':'Saved tasks and their answers will appear here.'));detail.append(blank);return;}
   const top=make('div','detail-top'),back=make('button','detail-back','↑ Back to the task list');back.type='button';back.addEventListener('click',()=>{const card=[...byId('task-list').children].find(node=>node.dataset.taskId===selectedId);if(card){card.focus({preventScroll:true});card.scrollIntoView({block:'center',behavior:'auto'});}});top.append(back);
   const meta=make('div','detail-meta');meta.append(make('span','detail-worker',workerLabel(task.worker)),make('span','chip '+task.state,task.label));top.append(meta);
   const heading=make('h2','',task.title);heading.id='detail-heading';heading.tabIndex=-1;top.append(heading);
@@ -119,14 +209,15 @@ function renderDetail(){
   body.append(next);
   if(task.notices && task.notices.length){const notices=make('div','notices');notices.setAttribute('aria-label','Saved evidence notices');task.notices.forEach(notice=>notices.append(make('p','notice',notice)));body.append(notices);}
   const progress = task.progress || {};
-  body.append(make('h3','section-label','Saved worker progress'));
+  const evidence=make('details','task-details');
+  evidence.append(make('summary','','Saved worker progress'));
+  evidence.open=task.state==='working'||task.state==='uncertain';
   const progressBox = make('div','review');
   const grid = make('dl','progress-grid');
   appendMetric(grid, 'Recorded task size', progress.size ? sizeLabel(progress.size) : 'Size not recorded');
-  appendMetric(grid, 'Recorded deadline', progress.timeout_known ? (progress.timeout_seconds + ' seconds') : 'Deadline not recorded');
+  appendTimeoutMetrics(grid, progress);
   if (progress.present) {
     appendMetric(grid, 'Recorded activity', progressStateLabel(progress.state));
-    appendMetric(grid, 'Recorded process status', progress.process_status || 'Not recorded');
     appendMetric(grid, 'Elapsed in this snapshot', progress.elapsed_s !== undefined ? progress.elapsed_s + ' seconds' : 'Not recorded');
     const truncatedAnswer = progress.preview_truncated === true || progress.output_truncated === true;
     if (truncatedAnswer || progress.observed_answer_chars !== undefined || progress.retained_answer_chars !== undefined) {
@@ -145,11 +236,12 @@ function renderDetail(){
     progressBox.append(make('p','review-by', 'This snapshot is incomplete. It is the last saved view, not a live connection, and it does not prove whether the worker is still running.'));
   } else {
     progressBox.append(grid);
-    progressBox.append(make('p','review-note','No saved worker progress snapshot was found for this task. Recorded size and deadline still come from the saved task when they exist; otherwise they stay unknown.'));
+    progressBox.append(make('p','review-note','The saved task supplies any timing shown here. A separate worker progress snapshot is unavailable.'));
   }
-  body.append(progressBox);
+  evidence.append(progressBox);
   const preview = task.preview || {};
-  body.append(make('h3','section-label','Draft saved with progress'));
+  const draft=make('details','task-details');
+  draft.append(make('summary','','Draft saved with progress'));
   const flag = make('p','preview-flag');
   const hasDraft = Boolean(preview.saved_at || preview.text || preview.source_truncated);
   const bits = hasDraft ? ['This draft is incomplete and is not the reviewed final answer.'] : [];
@@ -157,22 +249,25 @@ function renderDetail(){
   else if (preview.truncated) bits.push('The text below is truncated to fit this view.');
   if (preview.saved_at) bits.push('Draft saved ' + dateLabel(preview.saved_at) + '.');
   flag.textContent = bits.join(' ');
-  if (bits.length) body.append(flag);
-  body.append(make('pre','answer'+(preview.text?'':' empty'), preview.text || 'No draft answer was saved with the progress snapshot.'));
+  if (bits.length) draft.append(flag);
+  draft.append(make('pre','answer'+(preview.text?'':' empty'), preview.text || 'No draft answer was saved with the progress snapshot.'));
   if(task.explanation){body.append(make('h3','section-label','The saved explanation'));const explanation=make('div','review');explanation.append(make('p','review-note',task.explanation));body.append(explanation);}
-  body.append(make('h3','section-label','The saved answer'));
-  body.append(make('pre','answer'+(task.answer?'':' empty'),task.answer || ((task.state==='working'||task.state==='pending')?'No answer was saved at the time of this view.':'There is no readable saved answer for this task.')));
-  body.append(make('h3','section-label','The review'));
-  const review=make('div','review');review.append(make('p','review-note',task.review_note || (task.state==='ready'?'Waiting for a review. Receiving an answer does not mean it has been accepted.':'No review explanation was recorded.')));
-  if(task.reviewer || task.reviewed_at) review.append(make('p','review-by',[task.reviewer ? 'Reviewed by '+task.reviewer : 'Reviewer not recorded',task.reviewed_at?dateLabel(task.reviewed_at):''].filter(Boolean).join(' · ')));
-  body.append(review);
+  if(task.answer||!['working','pending','held'].includes(task.state)){
+    body.append(make('h3','section-label','Saved answer'));
+    body.append(make('pre','answer'+(task.answer?'':' empty'),task.answer||'There is no readable saved answer for this task.'));
+  }
+  if(task.review_note||task.reviewer||task.reviewed_at||['ready','accepted','rejected'].includes(task.state)){
+    body.append(make('h3','section-label','Review'));
+    const review=make('div','review');
+    review.append(make('p','review-note',task.review_note||(task.state==='ready'?'Waiting for a reviewer to accept or return this answer.':'No review explanation was recorded.')));
+    if(task.reviewer||task.reviewed_at)review.append(make('p','review-by',[task.reviewer?'Reviewed by '+task.reviewer:'Reviewer not recorded',task.reviewed_at?dateLabel(task.reviewed_at):''].filter(Boolean).join(' · ')));
+    body.append(review);
+  }
+  body.append(evidence);
+  if(hasDraft)body.append(draft);
   const lineage = task.handoff && Array.isArray(task.handoff.lineage) ? task.handoff.lineage : [];
-  body.append(make('h3','section-label','Who handed this on'));
-  if (!lineage.length) {
-    const emptyLine = make('div','review');
-    emptyLine.append(make('p','review-note','No saved handoff from an earlier task was recorded.'));
-    body.append(emptyLine);
-  } else {
+  if (lineage.length) {
+    body.append(make('h3','section-label','Previous handoffs'));
     const list = make('ol','lineage');
     lineage.forEach(item => {
       const li = make('li');
@@ -193,9 +288,30 @@ function renderDetail(){
   const list=make('dl');[['Task reference',task.id],['Started',dateLabel(task.started_at)],['Answer saved',dateLabel(task.finished_at)]].forEach(([label,value])=>{list.append(make('dt','',label));const dd=make('dd');dd.append(make(label==='Task reference'?'code':'span','',value));list.append(dd);});disclosure.append(list);body.append(disclosure);detail.append(body);
 }
 byId('search').addEventListener('input',renderList);byId('worker').addEventListener('change',renderList);
-selectedId = hashTask();
-window.addEventListener('hashchange',()=>{const wanted=hashTask();if(wanted){selectedId=wanted;activeGroup='All tasks';byId('search').value='';byId('worker').value='';renderGroups();renderList();}});
-renderGroups();renderList();
+function openRequestedTask(){
+  selectedId=hashTask(); activeGroup='All tasks';byId('search').value='';byId('worker').value='';
+  renderGroups();renderList();
+  const requested=new URLSearchParams(location.hash.slice(1)).get('task');
+  if(!requested)return;
+  if(selectedId===requested){
+    const card=byId('task-list').querySelector('[aria-pressed="true"]');
+    if(card)byId('task-list').scrollTop=card.offsetTop-byId('task-list').firstChild.offsetTop;
+  }else{
+    const blank=make('div','blank'),paged=data.live&&data.pagination?.pages>1;
+    blank.append(make('h2','',paged?'Task outside this page':'Task unavailable'),
+      make('p','',paged?'Check all pages in the current scope for the requested task.':'The requested task is missing from this view. Select a task from the list.'));
+    if(paged){
+      const address=new URL(location.href);address.searchParams.delete('page');address.searchParams.set('all','1');
+      const all=make('a','','Find task across all pages');all.href=address.href;blank.append(all);
+    }
+    byId('detail').replaceChildren(blank);
+    byId('task-list').querySelector('[aria-pressed="true"]')?.setAttribute('aria-pressed','false');
+    selectedId=null;
+  }
+  if(matchMedia('(max-width:720px)').matches)byId('detail').scrollIntoView({block:'start'});
+}
+window.addEventListener('hashchange',openRequestedTask);
+openRequestedTask();
 </script>
 </body>
 </html>

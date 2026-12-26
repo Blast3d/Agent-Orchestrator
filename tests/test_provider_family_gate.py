@@ -280,6 +280,41 @@ class TeamMixGateTests(unittest.TestCase):
         self.assertTrue(participation['met'])
         self.assertEqual(participation['actual'], dict.fromkeys(team_mix.FAMILIES, 25.0))
 
+    def test_balance_uses_closeout_shares_and_keeps_eligibility(self):
+        from team_balance import balance_report, render
+        self.every_family_once()
+        path = self.run / 'contributions-ledger.json'
+        ledger = self.read(path)
+        # Each worker completed one task. Grok's share is much smaller than its target.
+        weights = {'worker:claude': 40, 'worker:grok': 5, 'worker:gemini': 25, 'native:OpenAI': 30}
+        for item in ledger['work_items']:
+            item['weight'] = weights[item['allocations'][0]['agent_id']]
+        write_json(path, ledger)
+        write_report(self.run, ledger)
+
+        def preview(hold=None):
+            return balance_report(self.root, self.run, check=lambda w, _: {'allowed': w != hold},
+                                  boundary=lambda: None)
+
+        report = preview()
+        self.assertEqual(report['selection_basis'], 'accepted_shares', report)
+        self.assertEqual(report['worker'], 'grok')
+        self.assertEqual(report['participation']['actual']['xAI'], 5)
+        self.assertIn('Outside tolerance', render(report))
+        self.assertNotEqual(preview('grok')['worker'], 'grok')
+        self.held(self.close(), 'provider_family_coverage')
+        ledger['work_items'][0]['weight'] += 1
+        write_json(path, ledger)
+        self.assertEqual(preview()['selection_basis'], 'dispatch_counts')
+
+    def test_incomplete_review_does_not_steer_balance_by_stale_shares(self):
+        from team_balance import select_worker
+        self.every_family_once()
+        self.task(worker='grok', capture=False, status='awaiting_review', review_status='pending')
+        report = select_worker(self.root, self.run, check=lambda *_: {'allowed': True}, boundary=lambda: None)
+        self.assertEqual(report['selection_basis'], 'dispatch_counts')
+        self.assertIn('outstanding', report['preview_note'])
+
     def test_lead_over_its_slider_holds_until_the_mix_is_retuned(self):
         self.every_family_once()
         team_mix.retune_run(self.run, shares={'OpenAI': 5, 'Anthropic': 35, 'xAI': 30, 'Google': 30},

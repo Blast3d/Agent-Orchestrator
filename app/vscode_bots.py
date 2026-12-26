@@ -67,9 +67,12 @@ def discover(directory=None):
             if model is not None and (not isinstance(model, dict) or not isinstance(model.get('id'), str)
                                       or not 1 <= len(model['id']) <= 200 or model.get('vendor') != 'copilot'):
                 continue
-            bridges.append({'instance': data['instance'], 'endpoint': str(path),
+            bridge = {'instance': data['instance'], 'endpoint': str(path),
                 'enabled': status.get('enabled') is True and model is not None,
-                'busy': status.get('busy') is True, 'model': model})
+                'busy': status.get('busy') is True, 'model': model}
+            if status.get('timeout_policy') == 'inactivity':
+                bridge['timeout_policy'] = 'inactivity'
+            bridges.append(bridge)
         except (OSError, ValueError, TypeError, AttributeError):
             continue
     return bridges
@@ -86,7 +89,61 @@ def select_bridge(directory=None):
     return enabled[0]
 
 
-def status(directory=None):
+def _antigravity_status(home=None):
+    base = Path(home) if home is not None else Path.home()
+    extensions_dir = base / '.vscode' / 'extensions'
+    extension_versions = []
+    if extensions_dir.is_dir():
+        try:
+            for entry in sorted(extensions_dir.iterdir()):
+                if entry.is_dir() and entry.name.startswith('google.google-antigravity-'):
+                    extension_versions.append(entry.name.removeprefix('google.google-antigravity-'))
+        except OSError:
+            pass
+    mcp_path = base / '.gemini' / 'config' / 'mcp_config.json'
+    mcp_servers = {}
+    if mcp_path.is_file():
+        try:
+            raw = mcp_path.read_bytes()[:65537]
+            if len(raw) <= 65536:
+                loaded = json.loads(raw.decode('utf-8-sig'))
+                if isinstance(loaded, dict) and isinstance(loaded.get('mcpServers'), dict):
+                    for key in ('openwhispr-orchestrator', 'brain'):
+                        item = loaded['mcpServers'].get(key)
+                        if isinstance(item, dict):
+                            mcp_servers[key] = item.get('disabled') is not True
+        except (OSError, UnicodeError, ValueError):
+            pass
+    try:
+        import antigravity_boundary
+        boundary_err = antigravity_boundary.boundary_error()
+    except Exception as exc:
+        boundary_err = str(exc)
+    ext_installed = bool(extension_versions)
+    orchestrator_mcp = mcp_servers.get('openwhispr-orchestrator') is True
+    brain_mcp = mcp_servers.get('brain') is True
+    if not ext_installed:
+        readiness = 'install Antigravity extension in VS Code'
+    elif not orchestrator_mcp:
+        readiness = 'enable openwhispr-orchestrator MCP in ~/.gemini/config/mcp_config.json'
+    elif boundary_err:
+        readiness = 'boundary verification needed'
+    else:
+        readiness = 'ready'
+    return {
+        'id': 'antigravity',
+        'name': 'Antigravity in VS Code',
+        'route': 'Antigravity extension + MCP bridge + guarded agy CLI',
+        'quota_pool': 'antigravity',
+        'readiness': readiness,
+        'extension_installed': ext_installed,
+        'extension_versions': extension_versions,
+        'mcp_servers': {'openwhispr-orchestrator': orchestrator_mcp, 'brain': brain_mcp},
+        'boundary_ok': boundary_err is None,
+    }
+
+
+def status(directory=None, home=None):
     bridges = discover(directory)
     enabled = [row for row in bridges if row['enabled']]
     return {'integrations': [
@@ -94,6 +151,7 @@ def status(directory=None):
          'quota_pool': 'codex', 'readiness': 'checked by the active Codex coordinator'},
         {'id': 'claude', 'name': 'Claude Code in VS Code', 'route': 'existing guarded Claude dispatcher',
          'quota_pool': 'claude', 'readiness': 'checked by the Claude dispatcher'},
+        _antigravity_status(home=home),
         {'id': 'vscode-copilot', 'name': 'Copilot in VS Code', 'route': 'VS Code Language Model API',
          'quota_pool': 'copilot-account', 'readiness': 'ready' if len(enabled) == 1 and not enabled[0]['busy'] else
          'busy' if len(enabled) == 1 else 'choose one VS Code window' if len(enabled) > 1 else 'enable in VS Code',

@@ -212,12 +212,13 @@ def agy_hook_config(tree):
         {'matcher': '*', 'hooks': [{'type': 'command', 'command': command, 'timeout': 5}]}]}}
 
 
-def gemini_command(prompt, work, tree, env, timeout_seconds=None):
+def gemini_command(prompt, work, tree, env, timeout_seconds=None, *, idle_timeout=False):
     import antigravity_boundary as agy
     if any(char.isspace() for char in str(Path(tree).resolve())):
         raise ScopedHeld('Antigravity scoped worktree paths with spaces need validation.')
     return agy.command_for(PREFIX + prompt, work, env, timeout_seconds,
-                           hook=agy_hook_config(Path(tree).resolve()), add_dir=Path(tree).resolve())
+                           hook=agy_hook_config(Path(tree).resolve()), add_dir=Path(tree).resolve(),
+                           idle_timeout=idle_timeout)
 
 
 def _allowed_codex_item(item):
@@ -327,7 +328,7 @@ class ScopedAntigravityProgress(AntigravityProgress):
 
 
 def prepare(worker, prompt, work, tree, env, *, model=None, effort='medium', timeout_seconds=None,
-            validating=False):
+            validating=False, idle_timeout=False):
     """Return the invocation for one scoped assignment (invoke_cloud keyword arguments)."""
     if not validating and (error := proof_error(worker)):
         raise ScopedHeld(error)
@@ -353,7 +354,8 @@ def prepare(worker, prompt, work, tree, env, *, model=None, effort='medium', tim
     if worker == 'gemini':
         from antigravity_boundary import MODEL, child_environment
         env = child_environment(env)
-        return {'command': gemini_command(prompt, work, tree, env, timeout_seconds), 'stdin': None,
+        return {'command': gemini_command(prompt, work, tree, env, timeout_seconds, idle_timeout=idle_timeout),
+                'stdin': None,
                 'cwd': work, 'env': env, 'parser': ScopedAntigravityProgress(MODEL, tree.resolve()),
                 'protocol': 'antigravity', 'expected_model': MODEL}
     raise ScopedHeld(f'{worker} has no scoped file-tool route.')

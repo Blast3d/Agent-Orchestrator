@@ -53,15 +53,38 @@ class CommandTests(unittest.TestCase):
         self.assertTrue({'shell_tool', 'unified_exec', 'code_mode_host', 'multi_agent', 'multi_agent_v2',
                          'apps', 'plugins', 'memories', 'hooks'} <= disabled)
         with self.assertRaises(ValueError):
-            codex_worker.command_for('codex.exe', Path('work'), 'gpt-6-sol', 'max')
+            codex_worker.command_for('codex.exe', Path('work'), 'gpt-6-sol', 'unlisted')
+        self.assertIn('model_reasoning_effort="ultra"',
+                      codex_worker.command_for('codex.exe', Path('work'), 'gpt-6.2-astra', 'ultra'))
 
     def test_model_follows_identity_or_the_switch_codex_lead(self):
-        self.assertEqual(codex_worker.select_codex_model('sol'), 'gpt-6-sol')
-        self.assertEqual(codex_worker.select_codex_model('astra'), 'gpt-6-astra')
+        self.assertEqual(codex_worker.select_codex_model('sol'), 'gpt-6.2-sol')
+        self.assertEqual(codex_worker.select_codex_model('astra'), 'gpt-6.3-astra')
         with patch('lead_selection.describe', return_value={'codex_lead': 'sol'}):
-            self.assertEqual(codex_worker.select_codex_model(), 'gpt-6-sol')
+            self.assertEqual(codex_worker.select_codex_model(), 'gpt-6.2-sol')
         with self.assertRaises(ValueError):
             codex_worker.select_codex_model('claude')
+
+    def test_aliases_follow_leads_and_exact_handoffs_stay_pinned(self):
+        from lead_selection import LEADS
+        from worker_models import CODEX_MODELS
+        for alias in ('astra', 'sol'):
+            self.assertEqual(codex_worker.select_codex_model(alias), LEADS[alias]['model'])
+        for model in CODEX_MODELS:
+            self.assertEqual(codex_worker.codex_worker_request(model), model)
+            self.assertEqual(codex_worker.select_codex_model(model), model)
+
+    def test_older_clients_cannot_hide_new_cli_models(self):
+        import worker_models
+        with tempfile.TemporaryDirectory() as folder:
+            cache = Path(folder) / 'models_cache.json'
+            data = {'client_version': '0.177.0', 'models': [
+                {'slug': 'gpt-6.2-sol', 'visibility': 'list', 'supported_reasoning_levels': [{'effort': 'low'}]}]}
+            cache.write_text(json.dumps(data))
+            self.assertIn('ultra', worker_models._visible_codex(cache, 1)['gpt-6.3-astra'])
+            data['client_version'] = '0.177.1'
+            cache.write_text(json.dumps(data))
+            self.assertEqual(worker_models._visible_codex(cache, 2), {'gpt-6.2-sol': {'low'}})
 
     def test_environment_drops_api_billing_credentials(self):
         env = codex_worker.environment({'OPENAI_API_KEY': 'x', 'CODEX_API_KEY': 'y', 'CODEX_HOME': 'home', 'PATH': 'p'})
@@ -171,7 +194,7 @@ class DispatchTests(unittest.TestCase):
                                        task='Codex review', size='small', codex_model='sol', codex_effort='low',
                                        no_memory=True)
         self.terminal = {'type': 'result', 'is_error': False, 'result': 'Codex answer.', 'model': None,
-                         'configured_model': 'gpt-6-sol', 'usage': {'input_tokens': 10, 'output_tokens': 5}}
+                         'configured_model': 'gpt-6.2-sol', 'usage': {'input_tokens': 10, 'output_tokens': 5}}
         self.invoke = Mock(return_value=self.completed(0, self.terminal, turn_started=True))
         for item in (patch.object(dispatcher, 'ensure_directories'),
                      patch.object(dispatcher, 'invoke_cloud', self.invoke),
@@ -191,16 +214,38 @@ class DispatchTests(unittest.TestCase):
         return dispatcher.dispatch(self.args, guard_factory=Mock(return_value=self.guard), store=self.store,
                                    workspaces=self.root / 'workspaces')
 
+    def test_saved_astra_effort_reaches_command_and_assignment(self):
+        import team_mix
+        from worker_models import CODEX_MODELS
+        self.args.codex_model = self.args.codex_effort = None
+        self.args.project, self.args.assignment_id = 'demo', 'pinned-astra'
+        with patch.object(team_mix, 'ROOT', self.root), patch('model_tiers.visible_codex', return_value=CODEX_MODELS):
+            team_mix.update_global(tiers={'OpenAI': 'gpt-6_3-astra-medium'})
+            result = self.run_task()
+        self.assertEqual(result['status'], 'awaiting_review', result.get('reason'))
+        self.assertEqual(result['model_tier']['source'], 'global')
+        cmd = self.invoke.call_args.args[0]
+        self.assertEqual(cmd[cmd.index('--model') + 1], 'gpt-6.3-astra')
+        self.assertIn('model_reasoning_effort="medium"', cmd)
+        self.assertEqual(result['requested_effort'], 'medium')
+
+    def test_unsupported_model_effort_holds_before_reservation(self):
+        self.args.codex_model, self.args.codex_effort = 'gpt-6-luna', 'ultra'
+        result = self.run_task()
+        self.assertEqual(result['status'], 'held')
+        self.guard.check.assert_not_called()
+        self.invoke.assert_not_called()
+
     def test_codex_task_runs_isolated_and_reserves_codex_allowance(self):
         result = self.run_task()
         self.assertEqual(result['status'], 'awaiting_review', result.get('error'))
         self.assertEqual(result['response'], 'Codex answer.')
-        self.assertEqual(result['requested_model'], 'gpt-6-sol')
+        self.assertEqual(result['requested_model'], 'gpt-6.2-sol')
         self.assertEqual(result['execution_configuration']['sandbox'], 'read-only')
         self.guard.check.assert_called_once()
         self.assertEqual(self.guard.check.call_args.args[0], 'codex')
         command, stdin = self.invoke.call_args.args[:2]
-        self.assertEqual(command[command.index('--model') + 1], 'gpt-6-sol')
+        self.assertEqual(command[command.index('--model') + 1], 'gpt-6.2-sol')
         self.assertTrue(stdin.startswith(dispatcher.PREFIX))
         self.assertNotIn(stdin, command)
         self.assertEqual(self.invoke.call_args.kwargs['protocol'], 'codex')
@@ -250,7 +295,7 @@ class HandoffTests(unittest.TestCase):
                                       project='p', assignment_id='a', prompt_file=brief, no_memory=True,
                                       codex_model='sol', codex_effort='high')
             _, _, contract, _ = task_handoff._configuration(args)
-            self.assertEqual((contract['codex_model'], contract['codex_effort']), ('gpt-6-sol', 'high'))
+            self.assertEqual((contract['codex_model'], contract['codex_effort']), ('gpt-6.2-sol', 'high'))
             args.fallback_worker = ['claude']
             _, _, contract, _ = task_handoff._configuration(args)
             self.assertNotIn('codex_model', contract)

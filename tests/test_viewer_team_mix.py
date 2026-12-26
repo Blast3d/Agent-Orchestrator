@@ -1,6 +1,7 @@
 """Viewer team-mix API and slider script: real local server, temporary root, no models."""
 from http.client import HTTPConnection
 import json
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -58,6 +59,22 @@ class TeamMixApiTests(unittest.TestCase):
         finally:
             connection.close()
 
+    @unittest.skipUnless(shutil.which('node'), 'Node is needed to check viewer JavaScript')
+    def test_delivered_viewer_script_with_team_mix_parses(self):
+        connection = HTTPConnection(*self.server.server_address, timeout=5)
+        try:
+            connection.request('GET', '/')
+            response = connection.getresponse()
+            self.assertEqual(response.status, 200)
+            page = response.read().decode('utf-8')
+        finally:
+            connection.close()
+        scripts = re.findall(r'<script[^>]*>(.*?)</script>', page, re.S)
+        script, = [script for script in scripts if 'function mixSelect(' in script]
+        result = subprocess.run([shutil.which('node'), '--check', '-'], input=script,
+                                encoding='utf-8', capture_output=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_reads_the_default_and_a_run(self):
         status, value = self.request('/api/team-mix')
         self.assertEqual(status, 200)
@@ -67,6 +84,57 @@ class TeamMixApiTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual((value['scope'], value['run_id'], value['lead_family']), ('run', RUN_ID, 'Anthropic'))
         self.assertEqual(value['history_count'], 1)
+
+    def test_routing_preview_is_local_and_preserves_the_selected_mix(self):
+        status, policy = self.request('/api/routing/policy')
+        self.assertEqual(status, 200, policy)
+        self.assertTrue(policy['enabled'])
+        status, preview = self.request('/api/routing/preview', {
+            'objective': 'Debug a multi-file regression', 'run': RUN_ID,
+        })
+        self.assertEqual(status, 200, preview)
+        self.assertEqual(preview['profile'], 'coding')
+        self.assertEqual(preview['baseline_shares'], team_mix.PRESETS['balanced'])
+        self.assertEqual(team_mix.read_run_mix(self.run)['current']['shares'], team_mix.PRESETS['balanced'])
+        self.assertFalse((self.run / 'routing-decision.json').exists())
+        status, policy = self.request('/api/routing/policy', {'enabled': False, 'max_shift': 3})
+        self.assertEqual((status, policy['enabled'], policy['max_shift']), (200, False, 3))
+        status, preview = self.request('/api/routing/preview', {'objective': 'Debug code'})
+        self.assertEqual((status, preview['shares']), (200, preview['baseline_shares']))
+        status, _ = self.request('/api/routing/preview', {'objective': 'Debug code', 'run': '../escape'})
+        self.assertGreaterEqual(status, 400)
+
+    def test_model_picker_round_trips_and_rejects_unsupported_pairs(self):
+        from model_tiers import resolve_request
+        from worker_models import CODEX_MODELS
+        with patch('model_tiers.visible_codex', return_value=CODEX_MODELS):
+            _, state = self.request('/api/team-mix')
+            choices = state['model_choices']
+            self.assertEqual(set(choices), set(team_mix.FAMILIES))
+            codex = {item['id']: item for item in choices['OpenAI'] if item['available']}
+            self.assertEqual(codex['best']['model'], 'gpt-6.3-astra')
+            self.assertIn('gpt-6_3-astra-persistent', codex)
+            self.assertNotIn('gpt-6-luna-ultra', codex)
+            self.assertNotIn('fable', json.dumps(choices['Anthropic']))
+            body = {'scope': 'run', 'run': RUN_ID, 'tiers': state['mix']['tiers']}
+            body['tiers'].update(OpenAI='gpt-6_3-astra-medium', Anthropic='claude-opus-5-5-max',
+                                 xAI='grok-4_6-medium')
+            status, reply = self.request('/api/team-mix', body)
+            self.assertEqual(status, 200, reply)
+            self.assertEqual(self.request('/api/team-mix?run=' + RUN_ID)[1]['mix']['tiers'], body['tiers'])
+            self.assertEqual(team_mix.read_global()['tiers']['OpenAI'], 'best')
+            for worker, model, effort in [('codex', 'gpt-6.3-astra', 'medium'),
+                                          ('claude', 'claude-opus-5-5', 'max'),
+                                          ('grok', 'grok-4.6', 'medium')]:
+                result = resolve_request(worker, run_dir=self.run, size='small')
+                self.assertEqual((result['model'], result['effort'], result['source']), (model, effort, 'run'))
+            for invalid in ('gpt-6-luna-ultra', 'gpt-6_2-astra-persistent', 'grok-4_6-medium', 'bogus'):
+                body['tiers']['OpenAI'] = invalid
+                self.assertEqual(self.request('/api/team-mix', body)[0], 400)
+            self.assertEqual(len(team_mix.read_run_mix(self.run)['history']), 2)
+        with patch('model_tiers.visible_codex', return_value={}):
+            self.assertFalse(resolve_request('codex', run_dir=self.run)['verified'])
+            self.assertEqual(team_mix.read_run_mix(self.run)['current']['tiers']['OpenAI'], 'gpt-6_3-astra-medium')
 
     def test_saves_the_default_for_new_runs(self):
         shares = {'OpenAI': 30, 'Anthropic': 40, 'xAI': 20, 'Google': 10}

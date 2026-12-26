@@ -53,6 +53,24 @@ class ActivityTests(unittest.TestCase):
         self.assertIsNotNone(rows[0]['deadline_at'])
         self.assertNotIn('PRIVATE', json.dumps(rows))
 
+    def test_inactivity_route_has_no_fixed_deadline_before_the_first_snapshot(self):
+        self.task(execution_timeout_policy='inactivity')
+        row = snapshot(self.root, 'audit')['tasks'][0]
+        self.assertIsNone(row['deadline_at'])
+        self.assertEqual(row['progress']['timeout_policy'], 'inactivity')
+        self.assertEqual(row['progress']['timeout_seconds'], 450)
+
+    def test_idle_timeout_stays_distinct_from_a_legacy_fixed_deadline(self):
+        self.task(status='recovery_required', execution_status='uncertain', error='idle_timeout',
+                  execution_progress={'timeout_policy': 'inactivity', 'process_status': 'idle_timeout',
+                                      'idle_for_s': 450, 'last_activity_s': 112})
+        row = snapshot(self.root, 'audit')['tasks'][0]
+        self.assertIsNone(row['deadline_at'])
+        self.assertIn('inactivity limit', row['reason'])
+        self.assertIn('held for reconciliation', row['reason'])
+        self.assertEqual(row['progress']['idle_for_s'], 450)
+        self.assertEqual(row['progress']['last_activity_s'], 112)
+
     def test_canonical_project_wins_over_forged_index_scope(self):
         task = self.task('unrelated')
         index = dict(task, assignment_project_id='audit')

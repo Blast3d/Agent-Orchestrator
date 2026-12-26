@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'app'))
-from task_inbox import collect, generate
+from task_inbox import collect, generate, get_task_detail, query_tasks, render_page
 
 
 class TaskInboxTests(unittest.TestCase):
@@ -74,6 +74,33 @@ class TaskInboxTests(unittest.TestCase):
     def test_acceptance_claim_without_matching_review_is_unknown(self):
         self.save(status='accepted', review_status='pending')
         self.assertEqual(collect(self.tasks)['tasks'][0]['state'], 'unknown')
+
+    def test_held_assignment_closed_as_rejected_never_had_an_answer(self):
+        self.save(status='rejected', execution_status='held', started_at=None, response='',
+                  review_status='rejected', reason='Antigravity executable or permission handler changed')
+        row = collect(self.tasks)['tasks'][0]
+        self.assertEqual(row['state'], 'held')
+        self.assertIn('never received', row['next_step'])
+        self.assertIn('readiness', row['label'])
+        self.save(status='held', execution_status='held', started_at=None, response='',
+                  reason='Managed storage headroom is low')
+        self.assertIn('Storage', collect(self.tasks)['tasks'][0]['label'])
+
+    def test_automatic_verification_is_distinct_from_project_review(self):
+        probe = dict(worker='gemini', category='verification', synthetic_input=True,
+                     assignment_project_id='agent-orchestrator',
+                     transport='supervised_synthetic_agy_boundary', count_as_build_worker=False)
+        self.save(1, **probe)
+        self.save(2, **dict(probe, assignment_project_id='real'))
+        self.save(3, **dict(probe, count_as_build_worker=True))
+        self.save(4, **probe, execution_status='uncertain')
+        self.save(5, **dict(probe, synthetic_input=False))
+        self.save(6, **dict(probe, transport='real'))
+        self.save(7, **probe, run_id='real-work')
+        rows = {int(r['id'], 16): r for r in collect(self.tasks)['tasks']}
+        self.assertEqual((rows[1]['state'], rows[1]['group']), ('verification', 'Finished'))
+        self.assertIn('overall verification', rows[1]['next_step'])
+        self.assertEqual([rows[i]['state'] for i in range(2, 8)], ['ready', 'ready', 'uncertain'] + ['ready'] * 3)
 
     def test_progress_handoff_and_reviewed_answer_remain_separate(self):
         prior = self.save(1, worker='claude', assignment_project_id='test-project',
@@ -239,6 +266,31 @@ class TaskInboxTests(unittest.TestCase):
         self.assertEqual(row['answer'], '')
         self.assertTrue(row['notices'])
         self.assertIsNotNone(row['updated_at'])
+
+    def test_paginated_query_strips_full_answers_while_detail_reads_one_task(self):
+        for n in range(1, 16):
+            folder = self.save(n, task=f'Job {n}', worker='claude' if n % 2 else 'grok',
+                               response=f'Full answer body {n} ' + ('x' * 120))
+            for path in folder.iterdir():
+                os.utime(path, (1700000000 + n, 1700000000 + n))
+        page1 = query_tasks(self.tasks, page=1, limit=5)
+        self.assertEqual((page1['total'], page1['filtered_total'], page1['pages'], len(page1['tasks'])), (15, 15, 3, 5))
+        self.assertEqual(page1['tasks'][0]['title'], 'Job 15')
+        self.assertNotIn('answer', page1['tasks'][0])
+        self.assertTrue(page1['tasks'][0]['has_answer'])
+        self.assertGreater(page1['tasks'][0]['answer_chars'], 120)
+        by_worker = query_tasks(self.tasks, worker='grok', limit=20)
+        self.assertEqual(by_worker['filtered_total'], 7)
+        by_q = query_tasks(self.tasks, q='Full answer body 7')
+        self.assertEqual(by_q['filtered_total'], 1)
+        detail = get_task_detail(self.tasks, job_id=f'{7:032x}')
+        self.assertIn('Full answer body 7', detail['answer'])
+        with self.assertRaises(ValueError):
+            get_task_detail(self.tasks, job_id='bad-id')
+        html = render_page(self.tasks, live=True, page=2, page_size=5)
+        embedded = json.loads(re.search(r'<script id="inbox-data" type="application/json">(.*?)</script>', html, re.S).group(1))
+        self.assertEqual((len(embedded['tasks']), embedded['pagination']['page'], embedded['pagination']['pages'], embedded['pagination']['total']),
+                         (5, 2, 3, 15))
 
 
 if __name__ == '__main__':

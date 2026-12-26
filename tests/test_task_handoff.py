@@ -108,7 +108,7 @@ class HandoffTests(unittest.TestCase):
     def run_plan(self, dispatcher, args=None):
         return dispatch_with_handoff(args or self.args, dispatch_fn=dispatcher, store=self.store)
 
-    def test_configured_model_is_frozen_before_first_worker_and_forwarded_to_fallback(self):
+    def test_mix_model_is_frozen_before_first_worker_and_forwarded_to_fallback(self):
         self.args.worker = 'grok'
         self.args.fallback_worker = ['claude']
         self.args.claude_model = None
@@ -119,11 +119,12 @@ class HandoffTests(unittest.TestCase):
             self.policy.write_text(json.dumps({'workers': [{'id': 'claude', 'requested_model': 'haiku'}]}),
                                    encoding='utf-8')
         dispatcher = RecordedDispatcher({'grok': 'low', 'claude': 'success'}, before=before)
-        result = self.run_plan(dispatcher)
+        with patch('team_mix.read_global', return_value={'tiers': {'Anthropic': 'best'}}):
+            result = self.run_plan(dispatcher)
         self.assertEqual(result['status'], 'awaiting_review')
-        self.assertEqual(observed, [('grok', 'opus'), ('claude', 'opus')])
+        self.assertEqual(observed, [('grok', 'claude-opus-5-5'), ('claude', 'claude-opus-5-5')])
         plan = json.loads(next((self.root / 'handoffs').glob('*.json')).read_text())
-        self.assertEqual(plan['contract']['claude_model'], 'opus')
+        self.assertEqual(plan['contract']['claude_model'], 'claude-opus-5-5')
 
     def test_quota_limited_primary_hands_off_to_gemini(self):
         self.args.worker = 'grok'
@@ -349,6 +350,54 @@ class HandoffTests(unittest.TestCase):
         self.assertIn('brief changed', result['reason'])
         self.assertEqual(len(dispatcher.started), 1)
         self.assertEqual(len(result['handoff_chain']), 1)
+
+    def image_plan(self, label, dispatcher, ref):
+        # A fixed Codex model, so the test does not read the live lead switch.
+        args = Namespace(**dict(vars(self.args), worker='codex', fallback_worker=['gemini'],
+                                assignment_id='image-' + label, output=self.root / f'answer-{label}.json',
+                                image_task=True, image_ref=[ref], codex_model='astra', codex_effort='low'))
+        return self.run_plan(dispatcher, args=args)
+
+    def test_changed_reference_stops_before_the_next_worker(self):
+        import image_routes
+        for label, mutate in (
+                ('different-image', lambda path: path.write_bytes(b'\x89PNG\r\n\x1a\n' + b'second')),
+                ('not-an-image', lambda path: path.write_text('not an image', encoding='utf-8'))):
+            with self.subTest(case=label):
+                ref = self.root / f'ref-{label}.png'
+                ref.write_bytes(b'\x89PNG\r\n\x1a\n' + b'first')
+                planned = {'references': [image_routes.reference_identity(ref)]}
+
+                def before(args, record, store, ref=ref, mutate=mutate):
+                    if args.worker == 'codex':
+                        mutate(ref)
+                inner = RecordedDispatcher(outcomes={'codex': 'low', 'gemini': 'success'}, before=before)
+
+                def dispatcher(args, *, store, inner=inner, planned=planned):
+                    # The real dispatcher records the references it was given.
+                    return dict(inner(args, store=store), image=planned)
+                result = self.image_plan(label, dispatcher, ref)
+                self.assertTrue(result['handoff_blocked'])
+                self.assertIn('reference image changed', result['reason'])
+                self.assertEqual(len(inner.started), 1)
+                self.assertEqual(len(result['handoff_chain']), 1)
+
+    def test_step_result_with_different_references_holds_handoff(self):
+        other = {'references': [{'path': str((self.root / 'other.png').resolve()), 'sha256': '0' * 64}]}
+        for label, returned in (('different-references', other), ('missing-image', None)):
+            with self.subTest(case=label):
+                ref = self.root / f'ref-{label}.png'
+                ref.write_bytes(b'\x89PNG\r\n\x1a\n' + b'first')
+                inner = RecordedDispatcher(outcomes={'codex': 'low', 'gemini': 'success'})
+
+                def dispatcher(args, *, store, inner=inner, returned=returned):
+                    result = inner(args, store=store)
+                    return result if returned is None else dict(result, image=returned)
+                result = self.image_plan(label, dispatcher, ref)
+                self.assertTrue(result['handoff_blocked'])
+                self.assertIn('planned reference images', result['reason'])
+                self.assertEqual(len(inner.started), 1)
+                self.assertEqual(len(result['handoff_chain']), 1)
 
     def test_missing_frozen_brief_holds_repeated_plan_without_dispatch(self):
         dispatcher = RecordedDispatcher()

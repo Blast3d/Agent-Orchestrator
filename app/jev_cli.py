@@ -90,7 +90,7 @@ def main(argv=None):
                 from brain_store import scope
                 recipient = scope(args.recipient, 'Recipient')
             result = BrainStore(args.root).search(args.query, args.project,
-                strategy=getattr(args, 'strategy', 'auto'), profile=args.profile, depth=args.depth)
+                strategy=getattr(args, 'strategy', 'auto'), profile=args.profile, depth=args.depth, jev=True)
             if args.command == 'packet':
                 from brain_retrieval_metadata import public_retrieval
                 result = {'recipient': recipient, 'project_id': result['project_id'], 'profile': args.profile,

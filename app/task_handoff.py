@@ -211,6 +211,21 @@ def _held(args, reason, chain=None):
             'handoff_chain': chain or [], 'handoff_summary': reason}
 
 
+def _plan_selection(args, worker, saved):
+    """Keep new plans on the dispatcher's route and resumed plans on their original pair."""
+    from model_tiers import resolve_request
+    from orchestration_context import selected_run
+    model = getattr(args, worker + '_model', None)
+    effort = getattr(args, worker + '_effort', None)
+    if saved and model is None and getattr(args, 'tier', None) is None:
+        return saved[worker + '_model'], effort or saved[worker + '_effort']
+    choice = resolve_request(worker, getattr(args, 'tier', None), model=model, effort=effort,
+                             run_dir=selected_run(args), size=args.size)
+    if not choice['verified']:
+        raise HandoffHeld(choice['reason'])
+    return choice['model'], choice['effort']
+
+
 def _configuration(args, frozen_contract=None):
     fallback = getattr(args, 'fallback_worker', None) or []
     if not isinstance(fallback, (list, tuple)):
@@ -227,39 +242,43 @@ def _configuration(args, frozen_contract=None):
         raise HandoffHeld('Give this handoff a project and assignment reference so repeated requests can find the same work.')
     brief = Path(args.prompt_file).read_bytes()
     try:
-        frozen_contract = frozen_contract or {}
-        claude_request = getattr(args, 'claude_model', None)
-        if claude_request is None:
-            claude_request = frozen_contract.get('claude_model')
-        # Selection still checks today's paused-model policy for a saved model.
-        claude_model = select_model(requested=claude_request) if 'claude' in order else None
+        claude_model = claude_effort = None
+        if 'claude' in order:
+            requested, claude_effort = _plan_selection(args, 'claude', frozen_contract)
+            # Recheck today's paused-model policy for a saved model.
+            claude_model = select_model(requested=requested)
         if 'codex' in order:
             from codex_worker import select_codex_model
-            codex_request = getattr(args, 'codex_model', None)
-            if codex_request is None and frozen_contract.get('codex_model'):
-                from lead_selection import CODEX_LEADS, LEADS
-                codex_request = next((lead for lead in CODEX_LEADS
-                    if LEADS[lead]['model'] == frozen_contract['codex_model']), None)
-                if codex_request is None:
-                    raise HandoffHeld('The saved Codex model is no longer supported; preserve this plan for review.')
-            codex_model = select_codex_model(codex_request)
+            requested, codex_effort = _plan_selection(args, 'codex', frozen_contract)
+            codex_model = select_codex_model(requested)
     except ValueError as exc:
         raise HandoffHeld(str(exc)) from exc
     contract = {'workers': order, 'prompt_sha256': hashlib.sha256(brief).hexdigest(),
                 'size': args.size, 'category': getattr(args, 'category', 'general'),
                 'claude_model': claude_model,
-                'claude_effort': getattr(args, 'claude_effort', 'medium') if 'claude' in order else None,
+                'claude_effort': claude_effort,
                 'require_brief_check': getattr(args, 'require_brief_check', False),
                 'revision_of': getattr(args, 'revision_of', None)}
     if 'codex' in order:
         # Only Codex plans carry these keys, so existing saved plans keep their identity.
-        contract.update(codex_model=codex_model, codex_effort=getattr(args, 'codex_effort', 'medium'))
+        contract.update(codex_model=codex_model, codex_effort=codex_effort)
     from memory_usage import recall_plan, contract_fields
     contract.update(contract_fields(recall_plan(args)))
     if getattr(args, 'worktree_from', None):
         # Only scoped plans carry this key; each fallback still needs its own scoped proof.
         contract['scoped'] = {'repo': str(Path(args.worktree_from).resolve()),
                               'ref': getattr(args, 'worktree_ref', None) or 'HEAD'}
+    if getattr(args, 'image_task', False):
+        import image_routes
+        # Only image plans carry this key; each worker still needs its own image proof.
+        refs = getattr(args, 'image_ref', None) or []
+        if len(refs) > image_routes.MAX_REFERENCES:
+            raise HandoffHeld(f'An image task takes at most {image_routes.MAX_REFERENCES} reference images.')
+        try:
+            contract['image'] = {'references': [image_routes.reference_identity(ref) for ref in refs]}
+        except ValueError as exc:
+            # Held with the reason, before a plan is saved or any worker starts.
+            raise HandoffHeld(str(exc)) from exc
     if getattr(args,'timeout_seconds',None) is not None:
         from execution_limits import timeout_for_task
         contract['timeout_seconds']=timeout_for_task(args.size,args.timeout_seconds)
@@ -339,6 +358,15 @@ def _validate_plan(plan, workflow_id, project, assignment, contract):
         previous = job
 
 
+def _references_changed(planned):
+    """A planned reference image is gone, no longer an image, or has different bytes."""
+    import image_routes
+    try:
+        return [image_routes.reference_identity(ref['path']) for ref in planned] != planned
+    except (ValueError, OSError):
+        return True
+
+
 def _run_locked(args, dispatch_fn, store, path, snapshot, workflow_id, project, assignment, contract, brief):
     if path.exists():
         plan = _read_plan(path)
@@ -368,15 +396,16 @@ def _run_locked(args, dispatch_fn, store, path, snapshot, workflow_id, project, 
     for index, worker in enumerate(contract['workers']):
         if snapshot.is_symlink() or hashlib.sha256(snapshot.read_bytes()).hexdigest() != contract['prompt_sha256']:
             return _held(args, 'The frozen handoff brief changed. Ask Codex to inspect it before another worker starts.', chain)
+        if 'image' in contract and _references_changed(contract['image']['references']):
+            return _held(args, 'A reference image changed after this handoff was planned. Ask Codex to inspect it before another worker starts.', chain)
         key = assignment if index == 0 else _child_key(workflow_id, plan['contract_sha256'], index, worker)
         step_args = copy(args)
         step_args.worker, step_args.assignment_id = worker, key
         step_args.claude_model = contract['claude_model']
+        step_args.claude_effort = contract['claude_effort']
         if 'codex_model' in contract:
-            # The frozen plan holds the resolved model; map it back to its identity.
-            from lead_selection import LEADS
-            step_args.codex_model = next(lead for lead, option in LEADS.items()
-                                         if option['model'] == contract['codex_model'])
+            from codex_worker import codex_worker_request
+            step_args.codex_model = codex_worker_request(contract['codex_model'])
             step_args.codex_effort = contract['codex_effort']
         step_args.fallback_worker = []
         step_args.handoff_has_alternate = index < len(contract['workers']) - 1
@@ -422,6 +451,10 @@ def _run_locked(args, dispatch_fn, store, path, snapshot, workflow_id, project, 
         final = dict(result)
         if job_id is not None and result.get('prompt_sha256') != contract['prompt_sha256']:
             return _held(args, 'The task does not match the saved handoff brief. Ask Codex to inspect it before assigning another worker.', chain)
+        if 'image' in contract and job_id is not None:
+            image = result.get('image')
+            if not isinstance(image, dict) or image.get('references') != contract['image']['references']:
+                return _held(args, 'The task does not match the planned reference images. Ask Codex to inspect it before assigning another worker.', chain)
         if not next_reason or index == len(contract['workers']) - 1:
             break
         predecessor, cause = job_id, next_reason

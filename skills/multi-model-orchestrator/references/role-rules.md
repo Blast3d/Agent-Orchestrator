@@ -19,7 +19,7 @@ diverse. The lead's provider is included when reporting the actual team mix.
 
 | Task | Starting assignment | What determines success |
 | --- | --- | --- |
-| Overall plan, architecture decisions, integration | The recorded lead (Claude, ASTRA or Sol) | Coherent scope, compatible pieces, working final output |
+| Overall plan, architecture decisions, integration | The recorded lead (Claude, ASTRA, Sol, Neon or Carbon) | Coherent scope, compatible pieces, working final output |
 | Coding and debugging | A ready non-lead worker (Codex or Claude, Grok, Gemini; take turns by balance) owns a bounded module/patch and tests; the lead integrates and checks | Correct behavior, evidence from relevant tests, reviewable changes |
 | Documentation and annotations | A non-lead worker authors the actual README section, examples, comments or walkthrough | Accurate explanations checked against the final implementation |
 | Story, writing, speaker script | Claude as the initial narrative worker; other creative model when demonstrated useful | Clear audience fit, coherent story, faithful claims, little editorial rework |

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 from threading import BoundedSemaphore, Lock, Thread
@@ -10,8 +11,8 @@ import uuid
 
 from brain_store import digest, safe_path, scope
 from jev_openrouter import evaluate, load_config
-from jev_orchestration_decisions import build
-from skill_catalog import catalog, load_selected
+from jev_orchestration_decisions import MAX_CATALOGUE, build
+from skill_catalog import MAX_SELECTED, catalog, load_selected
 from task_store import TaskStore, timestamp, write_json
 from usage_guard import file_lock
 
@@ -52,18 +53,23 @@ def _path(root, plan_id):
 
 
 def _save(root, plan):
-    if len(json.dumps(plan).encode('utf-8')) > MAX_PLAN_BYTES:
+    # Match write_json's indentation and platform newlines so a saved plan is readable.
+    serialized = (json.dumps(plan, indent=2) + '\n').replace('\n', os.linesep)
+    if len(serialized.encode('utf-8')) > MAX_PLAN_BYTES:
         raise ValueError('Skill plan exceeds its storage limit.')
     write_json(_path(root, plan['id']), plan)
 
 
 def get_plan(root, project_id, plan_id):
     path = _path(root, plan_id)
+    if not path.is_file():
+        raise ValueError('That skill plan is unavailable in this project.')
     if path.stat().st_size > MAX_PLAN_BYTES:
         raise ValueError('Skill plan exceeds its storage limit.')
     plan = json.loads(path.read_text(encoding='utf-8'))
     if (not isinstance(plan, dict) or plan.get('id') != plan_id
-            or plan.get('project_id') != scope(project_id)):
+            or plan.get('project_id') != scope(project_id)
+            or (plan.get('execution') is not None and not isinstance(plan['execution'], dict))):
         raise ValueError('That skill plan is unavailable in this project.')
     with _running_lock:
         if ((plan.get('execution') or {}).get('status') in ('starting', 'running')
@@ -79,14 +85,13 @@ def plans(root, project_id):
         raise ValueError('Skill plan storage needs review before it can be read.')
     result = []
     for path in paths:
-        if path.stat().st_size > MAX_PLAN_BYTES:
+        if not ID.fullmatch(path.stem):
             continue
         try:
-            plan = json.loads(path.read_text(encoding='utf-8'))
+            plan = get_plan(root, project_id, path.stem)
         except (ValueError, OSError, UnicodeError):
             continue
-        if (isinstance(plan, dict) and plan.get('project_id') == project_id
-                and isinstance(plan.get('created_at'), str) and ID.fullmatch(str(plan.get('id', '')))):
+        if isinstance(plan.get('created_at'), str):
             summary = {k: plan.get(k) for k in ('id', 'project_id', 'task', 'status', 'created_at',
                                                'manifest_sha256', 'recommendation', 'review', 'execution')}
             if summary.get('execution'):
@@ -96,7 +101,12 @@ def plans(root, project_id):
 
 
 def _choose(root, project_id, task, choices):
-    state, questions = build('skills', {'task': task, 'catalogue': choices})
+    try:
+        state, questions = build('skills', {'task': task, 'catalogue': choices})
+    except ValueError as exc:
+        # Long multi-byte descriptions can hit the request byte limit even for
+        # a valid shortlist. Retain any first-stage receipt and allow manual use.
+        return None, {'status': 'invalid_request', 'provider_calls': 0, 'reason': str(exc)}, 'invalid_request'
     receipt = evaluate(root, project_id, 'skills', state, questions)
     if not isinstance(receipt, dict):
         raise ValueError('JEV returned an invalid receipt.')
@@ -104,11 +114,14 @@ def _choose(root, project_id, task, choices):
         'input_tokens', 'output_tokens', 'cost_usd', 'elapsed_ms', 'cache', 'reason') if k in receipt}
     if receipt.get('status') != 'ok':
         return None, telemetry, receipt.get('status', 'unavailable')
-    answer = receipt.get('answers', {}).get('skills_selection', {})
+    answers = receipt.get('answers')
+    answer = answers.get('skills_selection') if isinstance(answers, dict) else None
+    if not isinstance(answer, dict):
+        return None, telemetry, 'invalid_response'
     confidence = answer.get('confidence')
     available = {c['id'] for c in choices} | {'none'}
     value = answer.get('choice')
-    if (answer.get('type') != 'choice' or value not in available
+    if (answer.get('type') != 'choice' or not isinstance(value, str) or value not in available
             or isinstance(confidence, bool) or not isinstance(confidence, (int, float))
             or not 0 <= confidence <= 1):
         return None, telemetry, 'invalid_response'
@@ -119,6 +132,18 @@ def _choose(root, project_id, task, choices):
     return (None if value == 'none' else value), telemetry, ('none' if value == 'none' else 'recommended')
 
 
+def _shortlist(task, candidates):
+    words = set(re.findall(r'[a-z0-9]+', task.lower()))
+
+    def rank(item):
+        # Match positive triggers only, just like the manual pack filter.
+        description = re.split(r'not for:', item['description'], maxsplit=1, flags=re.I)[0]
+        text = item.get('name', item.get('label', '')) + ' ' + description
+        return -len(words & set(re.findall(r'[a-z0-9]+', text.lower()))), item['id']
+
+    return sorted(candidates, key=rank)[:MAX_CATALOGUE]
+
+
 def recommend(root, project_id, task, *, jev=False, run_id=None):
     project_id, task = scope(project_id), _text(task, 'Task', 4000)
     if type(jev) is not bool:
@@ -127,24 +152,42 @@ def recommend(root, project_id, task, *, jev=False, run_id=None):
         from local_services import RUN_NAME
         if not isinstance(run_id, str) or not RUN_NAME.fullmatch(run_id):
             raise ValueError('Choose an exact orchestration run.')
-        run = safe_path(Path(root).resolve(), Path(root).resolve() / '.orchestration' / run_id)
-        manifest = json.loads((run / 'run.json').read_text(encoding='utf-8'))
-        if manifest.get('project_id') != project_id:
+        roots = [Path(root).resolve()]
+        if project_id == 'openwhispr':
+            roots.append(Path.home().resolve() / 'openwhispr')
+        matches = []
+        for workspace in dict.fromkeys(roots):
+            path = safe_path(workspace, workspace / '.orchestration' / run_id / 'run.json')
+            if path.is_file():
+                matches.append(path)
+        if len(matches) != 1:
+            raise ValueError('Choose one exact saved run for this project.')
+        manifest = json.loads(matches[0].read_text(encoding='utf-8'))
+        if manifest.get('run_id') != run_id or manifest.get('project_id') != project_id:
             raise ValueError('The selected run belongs to a different project.')
+    # Avoid spending a recommendation when it is already impossible to save it.
+    # Recheck under the write lock after any slow provider calls.
+    if jev and len(list(_directory(root).glob('*.json'))) >= MAX_PLANS:
+        raise ValueError('Skill plan storage is full; archive reviewed plans before adding more.')
     current = catalog(root, project_id)
-    candidates = [p for p in current['packs'] if p['skills']]
     recommendation = {'status': 'manual', 'pack_id': None, 'skill_id': None}
     decisions = []
+    candidates = []
+    if jev:
+        for pack in current['packs']:
+            skills = [s for s in pack['skills'] if s.get('loadable', True)]
+            if skills:
+                candidates.append(dict(pack, skills=skills))
     if jev and candidates:
+        if len(candidates) > MAX_CATALOGUE:
+            candidates = _shortlist(task, candidates)
         pack_id, receipt, status = _choose(root, project_id, task, [
             {'id': p['id'], 'description': p['description'][:500]} for p in candidates])
-        decisions.append(dict(receipt, stage='pack'))
+        decisions.append(dict(receipt, stage='pack', shortlist_ids=[p['id'] for p in candidates]))
         recommendation.update(status=status, pack_id=pack_id)
         if pack_id:
             selected = next(p for p in candidates if p['id'] == pack_id)
-            words = set(re.findall(r'[a-z0-9]+', task.lower()))
-            skills = sorted(selected['skills'], key=lambda s: (
-                -len(words & set(re.findall(r'[a-z0-9]+', (s['name'] + ' ' + s['description']).lower()))), s['id']))[:20]
+            skills = _shortlist(task, selected['skills'])
             skill_id, receipt, status = _choose(root, project_id, task, [
                 {'id': s['id'], 'description': s['description'][:300]} for s in skills])
             decisions.append(dict(receipt, stage='skill', shortlist_ids=[s['id'] for s in skills]))
@@ -152,7 +195,7 @@ def recommend(root, project_id, task, *, jev=False, run_id=None):
     elif jev:
         recommendation['status'] = 'empty_catalog'
     # A slow recommendation cannot endorse a catalog changed during the call.
-    if catalog(root, project_id)['manifest_sha256'] != current['manifest_sha256']:
+    if decisions and catalog(root, project_id)['manifest_sha256'] != current['manifest_sha256']:
         recommendation = {'status': 'catalog_changed', 'pack_id': None, 'skill_id': None}
     plan = {'schema_version': 1, 'id': uuid.uuid4().hex, 'project_id': project_id,
             'created_at': timestamp(), 'task': task, 'run_id': run_id, 'status': 'proposed',
@@ -165,22 +208,41 @@ def recommend(root, project_id, task, *, jev=False, run_id=None):
     return plan
 
 
-def review(root, project_id, plan_id, skill_ids, expected_manifest_sha256, reviewer, note):
+def _selection(root, project_id, plan, skill_ids, expected_manifest_sha256):
+    if plan['execution']:
+        raise ValueError('Create a new plan to change skills after execution is requested.')
+    if expected_manifest_sha256 != plan['manifest_sha256']:
+        raise ValueError('Catalog selection changed; reload it before review.')
+    current = catalog(root, project_id)
+    available = {s['id']: s for p in current['packs'] for s in p['skills']}
+    if (not isinstance(skill_ids, list) or not 1 <= len(skill_ids) <= MAX_SELECTED
+            or any(not isinstance(i, str) or i not in available for i in skill_ids)
+            or len(set(skill_ids)) != len(skill_ids)):
+        raise ValueError('Choose one to three available skills.')
+    hashes = {i: available[i]['sha256'] for i in skill_ids}
+    return load_selected(root, project_id, skill_ids, expected_manifest_sha256, hashes)
+
+
+def preview(root, project_id, plan_id, skill_ids, expected_manifest_sha256):
+    """Read the complete selection locally, without approving it or invoking a worker."""
+    plan = get_plan(root, project_id, plan_id)
+    return _selection(root, project_id, plan, skill_ids, expected_manifest_sha256)
+
+
+def review(root, project_id, plan_id, skill_ids, expected_manifest_sha256, reviewer, note,
+           *, expected_context_sha256=None):
     reviewer, note = _reviewer(reviewer, note)
     with file_lock(_path(root, plan_id).with_suffix('.lock')):
         plan = get_plan(root, project_id, plan_id)
-        if plan['execution']:
-            raise ValueError('Create a new plan to change skills after execution is requested.')
-        if expected_manifest_sha256 != plan['manifest_sha256']:
-            raise ValueError('Catalog selection changed; reload it before review.')
-        current = catalog(root, project_id)
-        available = {s['id']: s for p in current['packs'] for s in p['skills']}
-        if (not isinstance(skill_ids, list) or not 1 <= len(skill_ids) <= 3
-                or any(not isinstance(i, str) or i not in available for i in skill_ids)
-                or len(set(skill_ids)) != len(skill_ids)):
-            raise ValueError('Choose one to three available skills.')
-        hashes = {i: available[i]['sha256'] for i in skill_ids}
-        loaded = load_selected(root, project_id, skill_ids, expected_manifest_sha256, hashes)
+        loaded = _selection(root, project_id, plan, skill_ids, expected_manifest_sha256)
+        if expected_context_sha256 is not None and expected_context_sha256 != loaded['sha256']:
+            raise ValueError('The selected instructions changed. Preview the selection again.')
+        # OpenWhispr requests name a plan by ID. Never repoint a copied request at a new selection.
+        if plan.get('review'):
+            if plan['review']['context_sha256'] == loaded['sha256']:
+                return plan
+            raise ValueError('This plan was already reviewed. Create a new plan to change the selection.')
+        hashes = {skill['id']: skill['sha256'] for skill in loaded['skills']}
         plan.update(status='reviewed', context=loaded, review={
             'reviewer': reviewer, 'note': note, 'reviewed_at': timestamp(),
             'skill_ids': skill_ids, 'skill_hashes': hashes, 'context_sha256': loaded['sha256']})
@@ -194,7 +256,7 @@ def delivery(root, project_id, plan_id):
         raise ValueError('The lead must review and load skills before worker delivery.')
     review = plan['review']
     loaded = load_selected(root, project_id, review['skill_ids'], plan['manifest_sha256'], review['skill_hashes'])
-    if loaded['sha256'] != review['context_sha256'] or loaded['text'] != plan['context']['text']:
+    if loaded['sha256'] != review['context_sha256'] or loaded != plan['context']:
         raise ValueError('Reviewed skill context changed; create and review a new plan.')
     return dict(loaded, plan_id=plan_id, project_id=scope(project_id), user_id='local', task=plan['task'],
                 review=review, execution_requested=False)
@@ -205,24 +267,67 @@ def _canonical(root, project_id, job_id):
     path = safe_path(Path(root).resolve(), store.directory(job_id) / 'result.json')
     if path.stat().st_size > 8 * 1024**2:
         raise ValueError('Task evidence is oversized.')
-    result = json.loads(path.read_text(encoding='utf-8'))
+    raw = path.read_bytes()
+    result = json.loads(raw)
     if result.get('job_id') != job_id or result.get('assignment_project_id') != scope(project_id):
         raise ValueError('That task is unavailable in this project.')
-    return store, result
+    return store, result, hashlib.sha256(raw).hexdigest()
+
+
+def _answer(root, project_id, plan):
+    execution = plan['execution']
+    store, result, source_hash = _canonical(root, project_id, execution['job_id'])
+    context, answer = result.get('skill_context') or {}, result.get('response')
+    if (not isinstance(context, dict) or context.get('plan_id') != plan['id']
+            or context.get('execution_requested') is not True
+            or context.get('project_id') != project_id or context.get('user_id') != 'local'
+            or context.get('sha256') != plan['review']['context_sha256']
+            or any(context.get(k) != v for k, v in plan['context'].items())
+            or result.get('run_id') != execution.get('run_id')):
+        raise ValueError('The answer does not match the reviewed skill plan.')
+    # Older plans stored only the first 12,000 characters. Never ask a reviewer
+    # to accept a partial answer or silently substitute a different answer.
+    if not isinstance(answer, str) or not answer.strip():
+        raise ValueError('The worker answer is empty.')
+    if 'response_sha256' in execution:
+        matches = execution['response_sha256'] == hashlib.sha256(answer.encode('utf-8')).hexdigest()
+    else:
+        matches = execution.get('response') == answer[:12000]
+    if not matches:
+        raise ValueError('The saved worker answer changed. Inspect the canonical task before review.')
+    return store, result, source_hash
+
+
+def dashboard_plan(root, project_id, plan_id):
+    plan = get_plan(root, project_id, plan_id)
+    execution = plan.get('execution') or {}
+    if execution.get('status') == 'finished':
+        try:
+            _, result, _ = _answer(root, project_id, plan)
+        except (ValueError, OSError, KeyError, TypeError):
+            # Stop polling a terminal task whose evidence can no longer be read.
+            execution.pop('response', None)
+            execution.update(status='uncertain', error='Inspect the saved task. The full answer could not be verified.')
+        else:
+            execution.update(response=result['response'], review_status=result['review_status'])
+    return plan
 
 
 def use_evidence(root, project_id, job_id):
     project_id = scope(project_id)
-    _, result = _canonical(root, project_id, job_id)
+    _, result, _ = _canonical(root, project_id, job_id)
     context = result.get('skill_context')
     if (result.get('status') != 'accepted' or result.get('review_status') != 'accepted'
             or result.get('execution_status') != 'succeeded' or not result.get('finalized_at')
             or not isinstance(context, dict) or context.get('execution_requested') is not True
             or context.get('project_id') != project_id or context.get('user_id') != 'local'
-            or not context.get('skills') or not isinstance(result.get('response'), str)):
+            or not context.get('skills') or not isinstance(result.get('response'), str)
+            or not result['response'].strip() or not result.get('review')):
         raise ValueError('Skill usefulness needs an accepted answer with recorded skill delivery.')
     text = context.get('text')
-    if not isinstance(text, str) or hashlib.sha256(text.encode('utf-8')).hexdigest() != context.get('sha256'):
+    if (not isinstance(text, str) or not text.strip()
+            or hashlib.sha256(text.encode('utf-8')).hexdigest() != context.get('sha256')
+            or (context.get('review') or {}).get('context_sha256') != context['sha256']):
         raise ValueError('Saved skill delivery cannot be verified.')
     source_hash = digest({k: result.get(k) for k in ('job_id', 'assignment_project_id', 'response', 'finalized_at', 'review')})
     context_hash = digest(context)
@@ -244,6 +349,7 @@ def _remember_feedback(root, result, rating):
         'episode': {'problem': result['task'][:500], 'action': ('Supplied reviewed task-specific instructions: ' + names)[:1000],
                     'outcome': rating['note']},
         'source': {'type': 'task', 'job_id': result['job_id'], 'review_sha256': digest(result['review']),
+                   'skill_context_sha256': digest(result['skill_context']),
                    'skill_feedback_sha256': digest(rating)}}
     store = BrainStore(root)
     memory = store.propose(payload)
@@ -261,7 +367,7 @@ def feedback(root, project_id, job_id, rating, reviewer, note, expected_source_s
         if (expected_source_sha256 != evidence['source_sha256']
                 or expected_context_sha256 != evidence['context_sha256']):
             raise ValueError('The answer or delivered skills changed; reload review evidence.')
-        _, result = _canonical(root, project_id, job_id)
+        _, result, _ = _canonical(root, project_id, job_id)
         previous = result.get('skill_feedback')
         candidate = {'schema_version': 1, 'status': 'reviewed', 'rating': rating, 'reviewer': reviewer,
                      'note': note, 'reviewed_at': timestamp(), 'source_sha256': evidence['source_sha256'],
@@ -279,17 +385,21 @@ def feedback(root, project_id, job_id, rating, reviewer, note, expected_source_s
             outcome = {'status': 'writing', 'error': type(exc).__name__, 'reason': 'Inspect Brain before retrying this write.'}
         result['skill_feedback_memory'] = outcome
         store.save(job_id, result)
-        closeout = _close_hosted(root, result.get('run_id'), result) if result.get('run_id') else {'status': 'not_requested'}
-        return dict(candidate, memory_outcome=outcome, closeout=closeout)
+    # Closeout may take its own review lock. Release ours after both writes.
+    closeout = _close_hosted(root, result.get('run_id'), result)
+    return dict(candidate, memory_outcome=outcome, closeout=closeout)
 
 
-def execute(root, project_id, plan_id, worker):
+def execute(root, project_id, plan_id, worker, *, expected_context_sha256=None):
     if worker not in ('claude', 'grok', 'codex'):
         raise ValueError('Choose an existing supplied-text worker route.')
     with file_lock(_path(root, plan_id).with_suffix('.lock')):
         plan = get_plan(root, project_id, plan_id)
+        if (expected_context_sha256 is not None
+                and (plan.get('review') or {}).get('context_sha256') != expected_context_sha256):
+            raise ValueError('The reviewed instructions changed. Reload the saved plan.')
         if plan.get('execution'):
-            return plan  # A click/retry never relaunches a provider call.
+            return dashboard_plan(root, project_id, plan_id)  # Never relaunch on a retry.
         delivery(root, project_id, plan_id)
         if not _slots.acquire(blocking=False):
             raise ValueError('Two skill tasks are running; wait for an existing task to finish.')
@@ -351,15 +461,16 @@ def _execute(root, project_id, plan_id, worker):
             '--skill-plan', plan_id, '--require-brief-check', '--no-auto-fallback', '--memory-depth', 'compact']
         if worker == 'claude':
             command += ['--claude-model', 'opus', '--claude-effort', 'low']
-        completed = subprocess.run(command, cwd=root, capture_output=True, text=True, timeout=900)
+        completed = subprocess.run(command, cwd=root, capture_output=True, env=dict(os.environ, PYTHONIOENCODING='utf-8'))
         result = json.loads(output.read_text(encoding='utf-8')) if output.is_file() else None
         if not result:
             _execution_update(root, project_id, plan_id, status='uncertain', error='No canonical export; inspect the saved task before retrying.')
         else:
             status = ('finished' if result.get('execution_status') == 'succeeded' else
                       'uncertain' if result.get('execution_status') == 'uncertain' else 'failed')
+            response = result.get('response') or ''
             _execution_update(root, project_id, plan_id, status=status, job_id=result.get('job_id'), returncode=completed.returncode,
-                response=result.get('response', '')[:12000], review_status=result.get('review_status'),
+                response_sha256=hashlib.sha256(response.encode('utf-8')).hexdigest(), review_status=result.get('review_status'),
                 error=result.get('reason') or result.get('error'), memory_outcome=result.get('memory_outcome'))
     except Exception as exc:
         _execution_update(root, project_id, plan_id, status='uncertain', error=type(exc).__name__ + ': inspect the saved run before retrying.')
@@ -374,27 +485,49 @@ def accept(root, project_id, plan_id, reviewer, note):
         execution = plan.get('execution') or {}
         if execution.get('status') != 'finished' or not execution.get('job_id'):
             raise ValueError('A finished worker answer is required for acceptance.')
-        store, result = _canonical(root, project_id, execution['job_id'])
-        if (result.get('skill_context') or {}).get('plan_id') != plan_id:
-            raise ValueError('The accepted answer belongs to a different skill plan.')
+        store, result, source_hash = _answer(root, project_id, plan)
         if result.get('status') != 'accepted':
-            result = store.review(result['job_id'], 'accepted', reviewer, note)
-        from automatic_memory import record_accepted_outcome
-        memory_outcome = record_accepted_outcome(store, result['job_id'])
+            result = store.review(result['job_id'], 'accepted', reviewer, note, expected_source_sha256=source_hash)
+            memory_outcome = result['memory_outcome']
+        else:
+            from automatic_memory import record_accepted_outcome
+            memory_outcome = record_accepted_outcome(store, result['job_id'])
         closeout = _close_hosted(root, execution.get('run_id'), result)
         execution.update(review_status=result['review_status'], memory_outcome=memory_outcome, closeout=closeout)
         _save(root, plan)
+        execution['response'] = result['response']
         return plan
 
 
 def _close_hosted(root, run_id, result):
+    # Acceptance and feedback are durable before this independent check. Do not
+    # fit a whole closeout report (including inbox data) into a skill plan.
+    try:
+        report = _hosted_report(root, run_id, result)
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
+        return {'status': 'held', 'reason': type(exc).__name__ + ': inspect the saved run.'}
+    return {'status': report['status'], 'held_checks': [item['check'] for item in report.get('checks', [])
+                                                       if item['status'] == 'held']}
+
+
+def _hosted_report(root, run_id, result):
     """Close only the isolated hosted run this UI created, after explicit review."""
-    if not isinstance(run_id, str):
+    from local_services import RUN_NAME
+    if not isinstance(run_id, str) or not RUN_NAME.fullmatch(run_id):
         return {'status': 'not_requested'}
     root = Path(root).resolve()
     run = safe_path(root, root / '.orchestration' / run_id)
-    manifest = json.loads((run / 'run.json').read_text(encoding='utf-8'))
+    bound_run = (result.get('orchestration_startup') or {}).get('run_path')
+    if bound_run and Path(bound_run) != run:
+        return {'status': 'not_requested'}
+    path = safe_path(root, run / 'run.json')
+    if not path.is_file():  # A CLI skill task may belong to a separate project workspace.
+        return {'status': 'not_requested'}
+    manifest = json.loads(path.read_text(encoding='utf-8'))
     if (manifest.get('native_work') is not False
+            or manifest.get('run_id') != run_id
+            or manifest.get('project_id') != result.get('assignment_project_id')
+            or not manifest.get('skill_plan_id')
             or manifest.get('skill_plan_id') != result.get('skill_context', {}).get('plan_id')
             or result.get('run_id') != run_id):
         return {'status': 'not_requested'}

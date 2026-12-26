@@ -12,6 +12,8 @@ def main():
     actions = {'status': ('usage_guard.py', 'status'), 'refresh': ('usage_guard.py', 'refresh'),
                'start': ('orchestration_lifecycle.py', 'start'), 'closeout': ('orchestration_lifecycle.py', 'closeout'),
                'automatic': ('automatic_startup.py', None),
+               'antigravity': ('antigravity_lead.py', None),
+               'helpers': ('helper_team.py', None),
                'run': ('dispatch_worker.py', None), 'review': ('dispatch_worker.py', 'review'),
                'monitor': ('start_usage_monitor.py', None), 'stop-monitor': ('start_usage_monitor.py', '--stop'),
                'local': ('manage_local.py', None), 'inventory': ('inventory_agents.py', None),
@@ -22,6 +24,7 @@ def main():
                'skills': ('skill_cli.py', None),
                'team': ('team_planner.py', None), 'balance': ('team_balance.py', None),
                'mix': ('team_mix.py', None), 'tiers': ('model_tiers.py', None),
+               'routing': ('adaptive_routing.py', None),
                'updates': ('cli_updates.py', None),
                'remember': ('automatic_memory.py', None),
                'vscode-bots': ('vscode_bots.py', None),
@@ -30,12 +33,13 @@ def main():
                'notifications': ('completion_notifications.py', None),
                'worktree': ('worktree_cli.py', None)}
     if len(sys.argv) < 2 or sys.argv[1] in ('-h', '--help'):
-        print('Agent Orchestrator: the lead switch picks Claude (Opus 5.5), ASTRA or Sol (see lead selected); the runner-up continues through an explicit handoff.\n'
+        print('Agent Orchestrator: choose Claude, ASTRA, Sol, Gemini Neon or Gemini Carbon with lead select. Use antigravity for Google leads and helpers for large-job teams.\n'
               'Commands: automatic, start, closeout, brain, jev, skills, lead, viewer, voice, relay, notifications, watch, team, balance, mix, tiers, updates, remember, map, doctor, status, refresh, dashboard, inbox, summary, visuals, brief-check, run, review, worktree, contributions, tasks, monitor, stop-monitor, local, inventory, vscode-bots\n'
               'Examples:\n  python orchestrator.py doctor\n  python orchestrator.py refresh --provider claude\n'
               '  python orchestrator.py balance --run RUN_DIR\n'
               '  python orchestrator.py mix show [--run RUN_DIR]   |   mix set --family claude --value 40   |   mix set --preset code\n'
               '  python orchestrator.py tiers --json\n'
+              '  python orchestrator.py routing preview --objective "Debug a multi-file regression"\n'
               '  python orchestrator.py updates status   |   updates verify antigravity\n'
               '  python orchestrator.py run auto --run RUN_DIR --prompt-file brief.txt --output answer.json --task review\n'
               '  python orchestrator.py run claude --prompt-file brief.txt --output answer.json --task review --size small\n'

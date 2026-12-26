@@ -9,9 +9,12 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'app'))
 import model_tiers as mt
+from worker_models import CODEX_MODELS
 
 
 def _codex(model):
+    if model in ('gpt-6.3-astra', 'gpt-6.2-astra'):
+        return model
     if model not in ('astra', 'sol'):
         raise ValueError('Choose astra or sol')
     return 'gpt-6-' + model
@@ -34,11 +37,12 @@ def bad_reader(*args):
 class ModelTierTests(unittest.TestCase):
     def setUp(self):
         for patcher in (
+                patch.object(mt, "visible_codex", return_value=CODEX_MODELS),
                 patch.dict(sys.modules, {
                     'codex_worker': types.SimpleNamespace(select_codex_model=_codex),
                     'claude_models': types.SimpleNamespace(require_model_allowed=_claude)}),
                 patch.object(mt, '_gemini_models',
-                             lambda: ({'gemini-3.8-flash-high'}, 'gemini-3.8-flash-high'))):
+                             lambda: ({'gemini-4-neon-xhigh', 'gemini-4-carbon-high', 'gemini-3.8-flash-high'}, 'gemini-4-neon-xhigh'))):
             patcher.start()
             self.addCleanup(patcher.stop)
 
@@ -59,7 +63,7 @@ class ModelTierTests(unittest.TestCase):
         result = mt.resolve('grok', config={}, run_dir=Path('missing'),
                             read_run=bad_reader, read_global=bad_reader)
         self.assertEqual(result['source'], 'default')
-        self.assertEqual(result['effort'], 'medium')
+        self.assertEqual(result['effort'], 'high')
         self.assertIn('Run tier unavailable', result['reason'])
         self.assertIn('Global tier unavailable', result['reason'])
 
@@ -68,7 +72,7 @@ class ModelTierTests(unittest.TestCase):
             raise AssertionError('Lower priority mix was read')
         result = mt.resolve('codex', 'best', config={}, run_dir=Path('run'),
                             read_run=forbidden, read_global=forbidden)
-        self.assertEqual(result['model'], 'astra')
+        self.assertEqual(result['model'], 'gpt-6.3-astra')
 
     def test_malformed_overrides_fall_back(self):
         for overrides in (None, [], {'unknown': {}}, {'codex': {'cheap': {}}},
@@ -90,7 +94,7 @@ class ModelTierTests(unittest.TestCase):
         self.assertEqual(table['codex']['economy'], {'model': 'sol', 'effort': 'medium'})
         self.assertEqual(config, before)
         table['codex']['best']['model'] = 'changed'
-        self.assertEqual(mt.DEFAULT_LADDERS['codex']['best']['model'], 'astra')
+        self.assertEqual(mt.DEFAULT_LADDERS['codex']['best']['model'], 'gpt-6.3-astra')
 
     def test_route_rejection_is_visible_and_not_silently_replaced(self):
         for worker, model in (('codex', 'unverified'), ('claude', 'fable'),
@@ -125,9 +129,9 @@ class ModelTierTests(unittest.TestCase):
             self.assertFalse(mt.resolve('gemini', 'best', config={})['verified'])
 
     def test_all_best_mix(self):
-        for worker, model, effort in (('codex', 'astra', 'medium'), ('claude', 'opus', 'medium'),
-                                      ('grok', 'grok-4.6', 'medium'),
-                                      ('gemini', 'gemini-3.8-flash-high', None)):
+        for worker, model, effort in (('codex', 'gpt-6.3-astra', 'ultra'), ('claude', 'claude-opus-5-5', 'max'),
+                                      ('grok', 'grok-4.6', 'high'),
+                                      ('gemini', 'gemini-4-neon-xhigh', None)):
             with self.subTest(worker=worker):
                 result = mt.resolve(worker, config={}, read_global=lambda: mix('best'))
                 self.assertEqual((result['model'], result['effort']), (model, effort))
@@ -136,22 +140,31 @@ class ModelTierTests(unittest.TestCase):
     def test_explicit_model_beats_mix_but_tier_beats_model(self):
         result = mt.resolve_request('codex', model='sol', config={}, read_global=lambda: mix('best'))
         self.assertEqual((result['model'], result['tier'], result['source']), ('sol', None, 'explicit'))
-        self.assertEqual(mt.resolve_request('codex', 'best', model='sol', config={})['model'], 'astra')
+        self.assertEqual(mt.resolve_request('codex', 'best', model='sol', config={})['model'], 'gpt-6.3-astra')
 
     def test_explicit_effort_and_tier_effort(self):
         self.assertEqual(mt.resolve_request('claude', 'economy', config={})['effort'], 'low')
         result = mt.resolve_request('claude', 'economy', effort='high', config={})
         self.assertEqual(result['effort'], 'high')
+
+    def test_short_implicit_opus_selection_uses_medium_effort(self):
+        for size, effort in (('tiny', 'medium'), ('small', 'medium'), ('medium', 'max'), ('large', 'max')):
+            with self.subTest(size=size):
+                result = mt.resolve_request('claude', size=size, config={})
+                self.assertEqual((result['model'], result['effort']), ('claude-opus-5-5', effort))
+                self.assertTrue(result['verified'])
+        self.assertEqual(mt.resolve_request('claude', 'best', size='small', config={})['effort'], 'max')
+        self.assertEqual(mt.resolve_request('claude', effort='xhigh', size='small', config={})['effort'], 'xhigh')
         self.assertTrue(result['verified'])
 
     def test_labels(self):
         result = mt.labels({})
         self.assertEqual(set(result), set(mt.FAMILY_WORKERS))
         self.assertTrue(all(set(value) == set(mt.TIERS) for value in result.values()))
-        self.assertEqual(result['OpenAI']['best'], 'GPT-6-Astra · medium')
+        self.assertEqual(result['OpenAI']['best'], 'GPT-6.3-Astra · ultra')
         self.assertEqual(result['Anthropic']['economy'], 'Claude Haiku · low')
-        self.assertEqual(result['xAI']['best'], 'Grok 4.6 · medium')
-        self.assertEqual(result['Google']['economy'], 'Gemini 3.8 Flash High')
+        self.assertEqual(result['xAI']['best'], 'Grok 4.6 · high')
+        self.assertEqual(result['Google'], {'best': 'Gemini 4 Neon XHigh', 'balanced': 'Gemini 4 Carbon High', 'economy': 'Gemini 3.8 Flash High'})
 
     def test_config_read_failure_cannot_authorize_dispatch(self):
         with patch.object(mt, '_configuration', bad_reader):

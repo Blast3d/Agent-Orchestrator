@@ -124,7 +124,12 @@ class TeamBalanceTests(unittest.TestCase):
         self.assertEqual(metrics["dispatched"], 3)
         self.assertEqual(metrics["accepted"], 0)
         self.assertEqual(metrics["uncertain"], 2)
-        self.assertEqual(metrics["rejected"], 1)
+        self.assertEqual(metrics["rejected"], 0)
+
+    def test_retired_hold_was_never_a_reviewed_answer(self):
+        self.task(execution_status="held", review_status="rejected", status="rejected")
+        metrics = self.select()["counts"]["gemini"]
+        self.assertEqual((metrics["held"], metrics["rejected"], metrics["dispatched"]), (1, 0, 0))
 
     def test_gemini_boundary_reason(self):
         report = self.select(boundary=lambda: "Route not verified")

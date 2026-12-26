@@ -73,7 +73,7 @@ review judgment, not automatic evidence verification. Check for semantic
 conflicts, use supersession for corrected facts and forgetting for unwanted
 content. No automatic neural training, embedding or summarization is enabled.
 
-Keep defaults light: 1 GiB brain and 2 GiB managed application-data admission,
+Current limits are 1 GiB for Brain and 16 GiB for managed application data,
 80% optional-write hold, 16 MiB recovery reserve, 10,000 records, 200 traces.
 These cooperative limits are not an OS-wide quota. Do not clear canonical task
 evidence or uncertain reservations to bypass a hold. Read the maintained

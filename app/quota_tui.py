@@ -227,6 +227,19 @@ def parse_claude_screen(display: str, *, cli_version: str,
     }
 
 
+def claude_setup_required(display: str) -> bool:
+    # The CLI can still fetch live usage while it reminds an authenticated
+    # session to renew. Only ignore this exact future-expiry advisory.
+    display = re.sub(
+        r"^[ \t]*Warning: Your login expires in [1-9]\d* (?:day|hour|minute)s?"
+        r" \xb7 run /login to renew[ \t]*\r?$", "", display, flags=re.I | re.M,
+    )
+    return bool(re.search(
+        r"Choose the text style|Select login method:|Browser didn't open\?|"
+        r"Do you trust|trust the files|trust this folder|trust this directory|"
+        r"\bWarning\b[^\r\n]{0,160}\bRun /login\b", display, re.I))
+
+
 def capture_claude_usage(timeout: float = 30.0) -> tuple[str, str, bool]:
     """Launch a new safe-mode TUI and request only its built-in usage panel.
 
@@ -291,8 +304,7 @@ def capture_claude_usage(timeout: float = 30.0) -> tuple[str, str, bool]:
                     break
                 last_display = "\n".join(line.rstrip() for line in screen.display).strip()
             # No action is taken in any setup/consent dialog.
-            if re.search(r"Choose the text style|Select login method:|Browser didn't open\?|"
-                         r"Do you trust|trust the files|trust this folder|trust this directory", last_display, re.I):
+            if claude_setup_required(last_display):
                 raise RuntimeError("Claude Code interactive onboarding, authorization or isolated-folder trust is incomplete.")
             if not sent and time.monotonic() - start >= 2 and (
                 "? for shortcuts" in last_display or "/help for" in last_display

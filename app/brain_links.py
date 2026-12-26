@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import re
 import uuid
+from contextlib import nullcontext
 
 from brain_store import RELATIONS, digest, now, scope, text
 from storage_budget import StorageLimitError
@@ -103,7 +104,8 @@ def current_reference(store, row, at, sources, excluded=None):
 
 
 def create_reference(store, *, project_id, target_project_id, target_id,
-                     actor, note, memory_id=None, relation='related_to', user_id='local'):
+                     actor, note, memory_id=None, relation='related_to', user_id='local',
+                     _transaction=None):
     """Atomically approve selected reuse and optionally connect a local memory.
 
     Calling this method is the explicit approval; no automatic collector calls
@@ -116,7 +118,7 @@ def create_reference(store, *, project_id, target_project_id, target_id,
         raise ValueError('Use an ordinary relation for memories in the same project')
     if relation not in RELATIONS:
         raise ValueError('Select a supported relationship type')
-    with store._write() as con:
+    with (store._write() if _transaction is None else nullcontext(_transaction)) as con:
         at = now()
         original = store._row(con, target_id)
         if original['project_id'] != target_project_id or original['user_id'] != user_id:

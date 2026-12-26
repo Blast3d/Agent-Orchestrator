@@ -16,6 +16,7 @@ from task_store import TaskStore, write_json
 from team_balance import recorded_policy
 import team_mix
 from usage_guard import file_lock
+from viewer_runs import ViewerRuns
 
 
 def read_object(path, maximum=8 * 1024**2):
@@ -57,17 +58,18 @@ class SourceValidator(BrainStore):
 
 
 class RunOperations:
-    def __init__(self, root, *, voice_path=None):
+    def __init__(self, root, *, voice_path=None, run_locations=None):
         self.root = Path(root).resolve()
+        self.run_locations = run_locations or ViewerRuns(self.root)
         if voice_path is None:
             from voice_gateway import home
             voice_path = home() / 'voice-jobs.sqlite'
         self.voice_path = Path(voice_path)
 
     def run(self, identifier):
-        if not isinstance(identifier, str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{0,159}', identifier):
-            raise ValueError('Choose one exact saved run')
-        run = safe_path(self.root, self.root / '.orchestration' / identifier)
+        run = self.run_locations.resolve(identifier)
+        if read_object(run / 'run.json').get('run_id') != identifier:
+            raise ValueError('The saved manifest belongs to another run.')
         return run
 
     def identity(self, body):
@@ -88,13 +90,16 @@ class RunOperations:
     def canonical(self, run, job):
         if job not in self.jobs(run):
             raise ValueError('Task does not belong to this exact run')
+        return self._read_discovered_job(job)
+
+    def _read_discovered_job(self, job):
         path = safe_path(self.root, self.root / 'runs/tasks' / job / 'result.json')
         value = read_object(path)
         if value.get('job_id') != job:
             raise ValueError('Canonical task identity does not match')
         return path, value
 
-    def coverage(self, identifier):
+    def coverage(self, identifier, *, jobs=None):
         run = self.run(identifier)
         state = Coordinator(run).read()
         ledger_path = safe_path(run, run / 'contributions-ledger.json')
@@ -105,9 +110,11 @@ class RunOperations:
         project = manifest.get('project_id') or identifier
         hosted, native, notices = {}, False, []
         from orchestration_lifecycle import _native_capture
-        for job in self.jobs(run):
+        for job in self.jobs(run) if jobs is None else jobs:
             try:
-                _, row = self.canonical(run, job)
+                # The loop already checked membership. Avoid rescanning the whole
+                # task store once for each job when planning the next assignment.
+                _, row = self._read_discovered_job(job)
                 if row.get('assignment_project_id') != project:
                     raise ValueError('Canonical task belongs to a different project')
                 if not (row.get('status') == row.get('review_status') == 'accepted'
@@ -272,9 +279,12 @@ class RunOperations:
     def detail(self, identifier):
         run=self.run(identifier)
         tasks=[]
-        for job in self.jobs(run):
+        # One membership scan reads every saved task record. Reuse it for the whole
+        # response: rescanning per task held the viewer for tens of seconds.
+        jobs=self.jobs(run)
+        for job in jobs:
             try:
-                path,row=self.canonical(run,job)
+                path,row=self._read_discovered_job(job)
                 from dispatch_invocations import invocation_history
                 answer=row.get('response') if isinstance(row.get('response'),str) else ''
                 tasks.append({'job_id':job,'title':row.get('task'),'status':row.get('status'),'project_id':row.get('assignment_project_id'),
@@ -282,5 +292,5 @@ class RunOperations:
                               'answer_preview':answer[:12000],'answer_truncated':len(answer)>12000,
                               'invocations':invocation_history(TaskStore(self.root/'runs/tasks'),job)})
             except (OSError,ValueError):continue
-        return {'coverage':self.coverage(identifier),'checklist':self.checklist(identifier),'tasks':tasks,
+        return {'coverage':self.coverage(identifier,jobs=jobs),'checklist':self.checklist(identifier),'tasks':tasks,
                 'voice':self.voice_requests(identifier),'project_id':read_object(run/'run.json').get('project_id') or identifier}

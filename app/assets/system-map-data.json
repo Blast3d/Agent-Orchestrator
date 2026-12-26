@@ -1,18 +1,18 @@
 {
   "title": "Voice to coordinated work",
   "subtitle": "The implemented OpenWhispr, Orchestrator, and Brain system",
-  "verified_at": "2026-09-10",
+  "verified_at": "2026-12-12",
   "nodes": [
     {
       "id": "system",
       "label": "Voice to coordinated work",
       "group": "orchestration",
       "parent": null,
-      "summary": "The OpenWhispr fork, agent team, and shared project memory form one inspectable workflow.",
+      "summary": "OpenWhispr brings voice, project controls and shared memory into one workspace.",
       "details": [
-        "Click a branch to expand it, or follow a guided workflow. Select a component for evidence and cross-connections.",
-        "This is an implementation snapshot, not a live health monitor. Readiness limitations appear in component details.",
-        "The system uses local audio utilities and hosted reasoning providers. No local model was launched to build this map."
+        "Open a branch for evidence or follow a guided workflow. Search for Relay, video, a goal or a particular dashboard.",
+        "This map describes source code. It cannot tell whether the microphone, a provider, an editor or a remote connection is ready.",
+        "The December review added Mission Control, task packs, Relay and the current lead options. Device and service observations from September have no bearing on current availability."
       ],
       "evidence": [],
       "status": "implemented"
@@ -107,7 +107,7 @@
         "Home uses the headset microphone. The latest saved microphone event used this input; that is not a direct reading of the saved profile selector."
       ],
       "evidence": [
-        "OpenWhispr / src/helpers/audioProfiles.js:2"
+        "OpenWhispr / src/helpers/audioProfiles.js"
       ],
       "status": "implemented"
     },
@@ -121,8 +121,8 @@
         "Converts audio into recognized text, including deliberate command words. The current configured route is Nemotron streaming. Existing local speech components were inspected, not started by this audit."
       ],
       "evidence": [
-        "OpenWhispr / src/helpers/audioManager.js:1260",
-        "OpenWhispr / docs/USER_MANUAL.md:103"
+        "OpenWhispr / src/helpers/audioManager.js",
+        "OpenWhispr / docs/USER_MANUAL.md"
       ],
       "status": "implemented"
     },
@@ -136,8 +136,8 @@
         "Select the target, switch Home/Away, ask where text is going, pause/resume, finish dictation, or control readback. Command recognition starts from recognized speech, before cleanup."
       ],
       "evidence": [
-        "OpenWhispr / src/helpers/spokenCommands.js:37",
-        "OpenWhispr / src/hooks/useAudioRecording.js:339"
+        "OpenWhispr / src/helpers/spokenCommands.js",
+        "OpenWhispr / src/hooks/useAudioRecording.js"
       ],
       "status": "implemented"
     },
@@ -151,8 +151,8 @@
         "Optional selected cleanup model improves grammar and readability. The saved local selection is Gemma. Cleanup is a different stage from speech recognition and Piper."
       ],
       "evidence": [
-        "OpenWhispr / src/helpers/audioManager.js:159",
-        "OpenWhispr / docs/USER_MANUAL.md:103"
+        "OpenWhispr / src/helpers/audioManager.js",
+        "OpenWhispr / docs/USER_MANUAL.md"
       ],
       "status": "implemented"
     },
@@ -166,38 +166,38 @@
         "Finds the selected editor's matching agent composer, confirms focus, and pastes/submits according to the selected target. Target selection is independent from readback conversation selection."
       ],
       "evidence": [
-        "OpenWhispr / src/helpers/clipboard.js:1248",
-        "OpenWhispr / src/components/HandsFreeDashboard.tsx:332"
+        "OpenWhispr / src/helpers/clipboard.js",
+        "OpenWhispr / src/components/HandsFreeDashboard.tsx"
       ],
       "status": "implemented"
     },
     {
       "id": "voice_codex",
-      "label": "Codex / ASTRA conversation",
+      "label": "Codex conversation",
       "group": "voice",
       "parent": "voice",
-      "summary": "A supported selected destination for voice input.",
+      "summary": "Dictate to a selected Codex conversation.",
       "details": [
-        "A supported selected destination for voice input. Final replies are observed from local Codex completion events. Opening a conversation alone does not change OpenWhispr's target."
+        "Completed replies come from local completion events. Opening a conversation alone leaves the voice target unchanged."
       ],
       "evidence": [
-        "OpenWhispr / src/helpers/ipcHandlers.js:60",
-        "OpenWhispr / src/helpers/codexReadbackWatcher.js:91"
+        "OpenWhispr / src/helpers/ipcHandlers.js",
+        "OpenWhispr / src/helpers/codexReadbackWatcher.js"
       ],
       "status": "implemented"
     },
     {
       "id": "voice_claude",
-      "label": "Claude Code / Fable conversation",
+      "label": "Claude Code conversation",
       "group": "voice",
       "parent": "voice",
-      "summary": "A supported selected destination for voice input.",
+      "summary": "Dictate to a selected Claude Code conversation.",
       "details": [
-        "A supported selected destination for voice input. An installed Stop hook forwards a completed reply to the authenticated local readback bridge."
+        "The Stop hook can forward a completed reply to the authenticated local readback bridge when enabled. The voice target does not select a model."
       ],
       "evidence": [
-        "OpenWhispr / src/helpers/ipcHandlers.js:66",
-        "OpenWhispr / scripts/claude-code-stop-hook.js:94"
+        "OpenWhispr / src/helpers/ipcHandlers.js",
+        "OpenWhispr / scripts/claude-code-stop-hook.js"
       ],
       "status": "implemented"
     },
@@ -211,8 +211,8 @@
         "Codex completion watcher and Claude Stop hook feed the readback path. Worker/tool progress is not the intended spoken channel. Google/Grok results can be summarized by the lead first."
       ],
       "evidence": [
-        "OpenWhispr / src/helpers/codexReadbackWatcher.js:91",
-        "OpenWhispr / src/helpers/cliBridge.js:320"
+        "OpenWhispr / src/helpers/codexReadbackWatcher.js",
+        "OpenWhispr / src/helpers/cliBridge.js"
       ],
       "status": "implemented"
     },
@@ -226,24 +226,24 @@
         "Stores pending replies, selects a readback conversation, and offers Replay/Skip. Playback waits for microphone-safe conditions; pauses and disabled readback preserve unread work."
       ],
       "evidence": [
-        "OpenWhispr / src/helpers/handsFreeSession.js:19",
-        "OpenWhispr / src/hooks/useAudioRecording.js:704",
-        "OpenWhispr / src/components/HandsFreeDashboard.tsx:393"
+        "OpenWhispr / src/helpers/handsFreeSession.js",
+        "OpenWhispr / src/hooks/useAudioRecording.js",
+        "OpenWhispr / src/components/HandsFreeDashboard.tsx"
       ],
       "status": "implemented"
     },
     {
       "id": "piper",
-      "label": "Piper spoken answers",
+      "label": "Spoken answers",
       "group": "voice",
       "parent": "voice",
-      "summary": "Prepares and length-bounds final reply text, synthesizes speech, and sends it to the configured output.",
+      "summary": "Use local Piper or the chosen voice provider to read a completed reply.",
       "details": [
-        "Prepares and length-bounds final reply text, synthesizes speech, and sends it to the configured output. Piper-only assets are installed; automatic SAPI fallback is disabled."
+        "The readback inbox lets you pick a conversation and replay or skip replies. Check the configured provider before using private text."
       ],
       "evidence": [
-        "OpenWhispr / src/helpers/speechFeedback.js:191",
-        "OpenWhispr / src/helpers/speechFeedback.js:374"
+        "OpenWhispr / src/components/HandsFreeDashboard.tsx",
+        "OpenWhispr / src/types/handsFree.ts"
       ],
       "status": "implemented"
     },
@@ -257,8 +257,8 @@
         "Receives Piper audio and routes it to the local headset and/or a separate return bus for the phone call. Running process and a healthy virtual audio device were observed; bus routing was not live-tested."
       ],
       "evidence": [
-        "OpenWhispr / src/helpers/audioProfiles.js:7",
-        "OpenWhispr / docs/USER_MANUAL.md:267"
+        "OpenWhispr / src/helpers/audioProfiles.js",
+        "OpenWhispr / docs/USER_MANUAL.md"
       ],
       "status": "implemented"
     },
@@ -272,7 +272,7 @@
         "The hardware output bus delivers spoken replies to the local headset when configured."
       ],
       "evidence": [
-        "OpenWhispr / docs/USER_MANUAL.md:243"
+        "OpenWhispr / docs/USER_MANUAL.md"
       ],
       "status": "implemented"
     },
@@ -286,8 +286,8 @@
         "Shows the selected target, processing state, transcription/cleanup/paste-send durations, and readback inbox. Paste/send timing is not remote-delivery confirmation."
       ],
       "evidence": [
-        "OpenWhispr / src/components/HandsFreeDashboard.tsx:48",
-        "OpenWhispr / src/components/HandsFreeDashboard.tsx:332"
+        "OpenWhispr / src/components/HandsFreeDashboard.tsx",
+        "OpenWhispr / src/components/HandsFreeDashboard.tsx"
       ],
       "status": "implemented"
     },
@@ -301,7 +301,7 @@
         "A private Discord call carries speech from the phone and spoken answers back to its headphones. A call must already be connected; OpenWhispr does not create or maintain it."
       ],
       "evidence": [
-        "OpenWhispr / docs/USER_MANUAL.md:251"
+        "OpenWhispr / docs/USER_MANUAL.md"
       ],
       "status": "implemented"
     },
@@ -315,8 +315,8 @@
         "Transports phone audio to PC playback and takes the independent Voicemeeter return as PC microphone audio. This route is separate from approved text DM controls and from RustDesk remote desktop."
       ],
       "evidence": [
-        "OpenWhispr / docs/USER_MANUAL.md:251",
-        "OpenWhispr / docs/USER_MANUAL.md:275"
+        "OpenWhispr / docs/USER_MANUAL.md",
+        "OpenWhispr / docs/USER_MANUAL.md"
       ],
       "status": "implemented"
     },
@@ -330,8 +330,8 @@
         "Discord plays incoming speech into CABLE Input; CABLE Output becomes the OpenWhispr Away microphone. The return path must not feed this same incoming cable."
       ],
       "evidence": [
-        "OpenWhispr / src/helpers/audioProfiles.js:9",
-        "OpenWhispr / docs/USER_MANUAL.md:267"
+        "OpenWhispr / src/helpers/audioProfiles.js",
+        "OpenWhispr / docs/USER_MANUAL.md"
       ],
       "status": "implemented"
     },
@@ -340,12 +340,13 @@
       "label": "Tailscale private network",
       "group": "remote",
       "parent": "remote",
-      "summary": "The installed private-network service is running and supports the configured remote-desktop path.",
+      "summary": "A private network can carry an optional remote desktop connection.",
       "details": [
-        "The installed private-network service is running and supports the configured remote-desktop path. Current phone reachability was not tested.",
-        "Read-only host service check; no identifiers collected into the map."
+        "Check both endpoints and the current network before relying on remote access. Phone audio uses a separate path."
       ],
-      "evidence": [],
+      "evidence": [
+        "OpenWhispr / docs/USER_MANUAL.md"
+      ],
       "status": "implemented"
     },
     {
@@ -353,25 +354,26 @@
       "label": "RustDesk desktop control",
       "group": "remote",
       "parent": "remote",
-      "summary": "Installed remote desktop route; the host was not running during this audit.",
+      "summary": "An optional way to see and control the Windows desktop remotely.",
       "details": [
-        "Installed host component for seeing and controlling the Windows desktop over the private network. It is not the voice transport. Current RustDesk process/service was not running or not observed; the Docker engine for the configured self-hosted server was unavailable.",
-        "Installed, current remote session unavailable/unverified",
-        "Read-only installation/process check; current live connection not claimed."
+        "A working voice call is independent of the remote desktop service. Verify the host, network and remote connection separately."
       ],
-      "evidence": [],
+      "evidence": [
+        "OpenWhispr / docs/USER_MANUAL.md"
+      ],
       "status": "implemented"
     },
     {
       "id": "lead",
-      "label": "One active orchestrator",
+      "label": "One active lead",
       "group": "orchestration",
       "parent": "orchestration",
-      "summary": "ASTRA is the default lead; an explicit claim can make Fable the lead.",
+      "summary": "Choose ASTRA, Sol, Claude, Neon or Carbon to lead new runs. A live run keeps its recorded owner.",
       "details": [
-        "The coordinator record binds owner, session, and generation. Worker messages do not transfer leadership."
+        "The coordinator record binds the owner, session and generation. A message or a change to the default cannot transfer ownership."
       ],
       "evidence": [
+        "Agent-Orchestrator / app/lead_selection.py",
         "Agent-Orchestrator / app/coordinator_handoff.py"
       ],
       "status": "implemented"
@@ -393,16 +395,17 @@
     },
     {
       "id": "handoff",
-      "label": "5% command-driven handoff",
+      "label": "Low-allowance handoff",
       "group": "orchestration",
       "parent": "orchestration",
-      "summary": "At work milestones the current lead can prepare and launch the low-usage transfer.",
+      "summary": "At a checkpoint the lead can prepare a transfer to the configured runner-up.",
       "details": [
-        "The configured threshold is 5% remaining. This check is run by the lead at milestones.",
-        "Fable claims command explicitly. The outgoing lead remains available as a bounded worker while its allowance permits."
+        "The current threshold is 5% remaining. A handoff requires an eligible recipient and a matching claim. Check the voice target separately."
       ],
       "evidence": [
-        "Agent-Orchestrator / docs/coordinator-handoff.md:3"
+        "Agent-Orchestrator / app/lead_usage_monitor.py",
+        "Agent-Orchestrator / app/coordinator_handoff.py",
+        "Agent-Orchestrator / docs/coordinator-handoff.md"
       ],
       "status": "implemented"
     },
@@ -423,47 +426,48 @@
     },
     {
       "id": "astra",
-      "label": "ASTRA / Codex / OpenAI",
+      "label": "ASTRA and Sol / OpenAI",
       "group": "providers",
       "parent": "providers",
-      "summary": "The Codex session can lead and create native worker sessions.",
+      "summary": "Codex lead choices use separate model identifiers.",
       "details": [
-        "This run used the native collaboration tools. ASTRA is the configured role name, not a separate provider."
+        "ASTRA maps to GPT-6.3 Astra and Sol to GPT-6.2 Sol. The worker catalog checks requested efforts against the selected model. A saved identifier is distinct from a current alias."
       ],
       "evidence": [
-        "Agent-Orchestrator / skills/multi-model-orchestrator/SKILL.md"
+        "Agent-Orchestrator / app/lead_selection.py",
+        "Agent-Orchestrator / app/worker_models.py"
       ],
       "status": "implemented"
     },
     {
       "id": "fable",
-      "label": "Fable / Claude / Anthropic",
+      "label": "Claude Code / Anthropic",
       "group": "providers",
       "parent": "providers",
-      "summary": "Claude Code supplies the Fable coordinator and the hosted Claude worker route.",
+      "summary": "Claude uses the configured Opus route for leadership. Worker options are checked separately.",
       "details": [
-        "An interactive coordinator session supports attachment. Supplied-text worker tasks use separate canonical task records.",
-        "Fable and Claude refer to the same provider family here."
+        "A historical owner key remains readable for saved runs. The paused model is excluded from selection. Check policy and the session binding before a transfer."
       ],
       "evidence": [
-        "Agent-Orchestrator / app/coordinator_transfer.py",
-        "Agent-Orchestrator / app/dispatch_worker.py"
+        "Agent-Orchestrator / app/lead_selection.py",
+        "Agent-Orchestrator / app/claude_models.py",
+        "Agent-Orchestrator / app/coordinator_transfer.py"
       ],
       "status": "implemented"
     },
     {
       "id": "gemini",
-      "label": "Gemini / Google / Antigravity",
+      "label": "Neon and Carbon / Google",
       "group": "providers",
       "parent": "providers",
-      "summary": "The guarded Antigravity CLI route returns supplied-text work for review.",
+      "summary": "Antigravity supports lead options and a separate route for bounded worker assignments.",
       "details": [
-        "The dispatcher verifies the pinned executable and deny-hook boundary, reserves allowance, and validates the returned stream.",
-        "The retired Gemini consumer CLI route is excluded."
+        "Use the configured model choices and validate the executable and worker stream at the boundary."
       ],
       "evidence": [
-        "Agent-Orchestrator / app/antigravity_boundary.py",
-        "Agent-Orchestrator / app/antigravity_progress.py"
+        "Agent-Orchestrator / app/antigravity_models.py",
+        "Agent-Orchestrator / app/lead_selection.py",
+        "Agent-Orchestrator / app/antigravity_boundary.py"
       ],
       "status": "implemented"
     },
@@ -477,7 +481,7 @@
         "Availability and remaining allowance are checked separately from a route being implemented."
       ],
       "evidence": [
-        "Agent-Orchestrator / app/dispatch_worker.py:77"
+        "Agent-Orchestrator / app/dispatch_worker.py"
       ],
       "status": "implemented"
     },
@@ -516,15 +520,12 @@
       "label": "Concurrency and waves",
       "group": "workers",
       "parent": "workers",
-      "summary": "This native host supports 4 active agents total: 1 lead plus 3 workers.",
+      "summary": "The active host and provider limits determine how many independent tasks can run together.",
       "details": [
-        "A 6-10-assignment team must use waves under this host limit.",
-        "The application planner defaults to a cap of 4 workers excluding the lead; use cap 3 for this native session.",
-        "External provider tasks have separate quota, admission, and transport constraints; there is no verified universal 10-bot concurrency guarantee."
+        "Count the lead when the host includes it. Use waves for additional assignments and leave capacity for review. Planner estimates depend on the task and retained evidence."
       ],
       "evidence": [
-        "Agent-Orchestrator / docs/team-sizing.md",
-        "Current session / native concurrency limit"
+        "Agent-Orchestrator / app/team_planner.py"
       ],
       "status": "implemented"
     },
@@ -546,15 +547,16 @@
     },
     {
       "id": "reservation",
-      "label": "Usage reservation",
+      "label": "Provider usage",
       "group": "workers",
       "parent": "workers",
-      "summary": "Read quota and reserve task capacity before asking a provider to execute.",
+      "summary": "Record available allowance information and any reservation before a hosted assignment.",
       "details": [
-        "Uncertain usage is not treated as free. Unresolved executions retain reconciliation state."
+        "Readings may be stale or unknown. Use the configured admission policy and keep unresolved executions visible for reconciliation."
       ],
       "evidence": [
-        "Agent-Orchestrator / app/usage_guard.py"
+        "Agent-Orchestrator / app/usage_guard.py",
+        "Agent-Orchestrator / app/usage_report.py"
       ],
       "status": "implemented"
     },
@@ -565,7 +567,7 @@
       "parent": "workers",
       "summary": "Worker execution records phases, deadlines, output, and failures.",
       "details": [
-        "Hosted deadlines use task-size defaults with an explicit bounded override. Native session pauses have no dispatcher-enforced deadline."
+        "Supervised worker turns wait for a terminal result while progress continues. A configured silence window detects stalled execution."
       ],
       "evidence": [
         "Agent-Orchestrator / app/execution_limits.py",
@@ -639,10 +641,9 @@
       "label": "Evidence-backed connections",
       "group": "memory",
       "parent": "memory",
-      "summary": "Directed typed links connect related knowledge within the same project and user.",
+      "summary": "Connect reviewed knowledge with a reason and flag conflicting claims.",
       "details": [
-        "Curated links include a short explanation visible in memory details. Each bundle link includes at least one newly captured node.",
-        "The graph is not forced to be fully connected. Unrelated memories can stand alone."
+        "Links carry a relationship type. The graph helps you inspect related facts and trace evidence. Recall checks current scope and validity."
       ],
       "evidence": [
         "Agent-Orchestrator / app/brain_store.py",
@@ -661,7 +662,7 @@
         "The default returns at most 6 memories within 8,000 characters and one graph hop; the supported hop ceiling is two."
       ],
       "evidence": [
-        "Agent-Orchestrator / app/brain_store.py:542"
+        "Agent-Orchestrator / app/brain_store.py"
       ],
       "status": "implemented"
     },
@@ -701,26 +702,24 @@
       "label": "Orchestrator viewer",
       "group": "measurement",
       "parent": "measurement",
-      "summary": "See the selected run, recorded lead conversation, worker phases, and activity timestamps.",
+      "summary": "Inspect recorded run activity, a lead conversation, worker phases and timestamps.",
       "details": [
-        "Native activity uses saved session evidence where linked; historical records can lack timings."
+        "Choose a project and run before acting on a record. New-run lead choices leave existing ownership unchanged."
       ],
       "evidence": [
         "Agent-Orchestrator / app/coordinator_viewer.py",
-        "Agent-Orchestrator / app/task_activity.py"
+        "Agent-Orchestrator / app/coordinator_viewer_page.py"
       ],
       "status": "implemented"
     },
     {
       "id": "console",
-      "label": "Open interactive console",
+      "label": "Open a conversation",
       "group": "measurement",
       "parent": "measurement",
-      "summary": "Open the exact existing Codex conversation or attach to the live Fable console.",
+      "summary": "The viewer can open the recorded conversation or attach to a supported console.",
       "details": [
-        "The button depends on a valid matching session binding and available attachment route.",
-        "ASTRA opens the saved Codex conversation in VS Code. Fable attaches the matching Claude daemon console.",
-        "The viewer is observational; the opened conversation or console is interactive."
+        "The interactive route depends on a matching session and an available attachment method. A viewer entry alone does not prove the conversation is open."
       ],
       "evidence": [
         "Agent-Orchestrator / app/coordinator_viewer.py",
@@ -797,11 +796,11 @@
       "parent": "safeguards",
       "summary": "10,000 memories, 30,000 relationships, a 256 MiB database, and bounded task/trace storage.",
       "details": [
-        "Brain admission budget is 1 GiB; total managed application admission budget is 2 GiB. These do not limit unrelated programs or the entire SSD.",
+        "Brain has a 1 GiB allowance within the 16 GiB total for managed application data. Optional writes pause at 80% of the applicable limit. Other programs are unaffected.",
         "The recall trace ring retains 200 records and the change feed 1,000 entries. The graph view displays a bounded recent snapshot."
       ],
       "evidence": [
-        "Agent-Orchestrator / app/brain_store.py:25",
+        "Agent-Orchestrator / app/brain_store.py",
         "Agent-Orchestrator / app/storage_budget.py"
       ],
       "status": "implemented"
@@ -818,6 +817,192 @@
       "evidence": [
         "OpenWhispr / src/helpers/spokenCommands.js",
         "Agent-Orchestrator / app/coordinator_viewer.py"
+      ],
+      "status": "implemented"
+    },
+    {
+      "id": "relay",
+      "label": "Relay mailbox",
+      "group": "orchestration",
+      "parent": "orchestration",
+      "summary": "Route a question, reply or handoff note between the user, Relay and the recorded lead.",
+      "details": [
+        "Keep run references with the conversation. Reading a summary or leaving a note gives no authority to dispatch workers, approve results or take over a run."
+      ],
+      "evidence": [
+        "Agent-Orchestrator / app/relay_bridge.py",
+        "Agent-Orchestrator / app/relay_mcp.py"
+      ],
+      "status": "implemented"
+    },
+    {
+      "id": "mission",
+      "label": "Mission Control",
+      "group": "orchestration",
+      "parent": "orchestration",
+      "summary": "Start with the selected project, current focus, lead and jobs that need attention.",
+      "details": [
+        "Follow a worker in the activity view, inspect dependencies, search across views or open run controls. The overview can be customized."
+      ],
+      "evidence": [
+        "OpenWhispr / src/components/mission/MissionHome.tsx",
+        "OpenWhispr / src/components/mission/ActivityOrbit.tsx",
+        "OpenWhispr / src/components/mission/DependencyMap.tsx"
+      ],
+      "status": "implemented"
+    },
+    {
+      "id": "workshop",
+      "label": "Idea Workshop",
+      "group": "orchestration",
+      "parent": "orchestration",
+      "summary": "Propose, vote, score effort and risk, sketch a mockup and draft a brief.",
+      "details": [
+        "Task tools opens a local skill catalog. A model suggestion has its own review step. A vote alone cannot establish that an idea works."
+      ],
+      "evidence": [
+        "OpenWhispr / src/components/mission/WorkshopPage.tsx",
+        "OpenWhispr / src/components/mission/Workshop.tsx"
+      ],
+      "status": "implemented"
+    },
+    {
+      "id": "goals",
+      "label": "Goals and evidence",
+      "group": "measurement",
+      "parent": "measurement",
+      "summary": "Follow a claim from an unproven idea to a result with a source.",
+      "details": [
+        "Attach a pass or fail and record the evidence. The current active result determines the goal status. A vote or a request to test it is separate."
+      ],
+      "evidence": [
+        "OpenWhispr / src/components/mission/Goals.tsx",
+        "OpenWhispr / src/components/mission/goalEvidence.ts"
+      ],
+      "status": "implemented"
+    },
+    {
+      "id": "routines",
+      "label": "Routines and prompts",
+      "group": "orchestration",
+      "parent": "orchestration",
+      "summary": "Replay familiar steps, prepare a prompt for the selected editor and catch up with a briefing.",
+      "details": [
+        "Use a workflow for ordered steps and record outcomes. Check the destination before sending any prepared prompt."
+      ],
+      "evidence": [
+        "OpenWhispr / src/components/mission/Routines.tsx",
+        "OpenWhispr / src/components/mission/PromptDesk.tsx",
+        "OpenWhispr / src/components/mission/ProjectWorkflows.tsx",
+        "OpenWhispr / src/components/mission/Briefing.tsx"
+      ],
+      "status": "implemented"
+    },
+    {
+      "id": "packs",
+      "label": "Task skill packs",
+      "group": "workers",
+      "parent": "workers",
+      "summary": "Filter video production, Blender and 3D, or coding skills without sending a task.",
+      "details": [
+        "The lead can check MCP tools, local software and optional candidates. The picker scopes guides by project. Start a manual plan to preview the selected text before approval."
+      ],
+      "evidence": [
+        "Agent-Orchestrator / config/skill-packs.json",
+        "Agent-Orchestrator / app/skill_catalog.py",
+        "Agent-Orchestrator / app/skill_pack_page.py",
+        "OpenWhispr / src/helpers/spokenCommands.js"
+      ],
+      "status": "implemented"
+    },
+    {
+      "id": "plan_review",
+      "label": "Review instructions",
+      "group": "safeguards",
+      "parent": "safeguards",
+      "summary": "Check the task, exact guide text and paths before sharing a plan.",
+      "details": [
+        "A manual preview is local. A paid suggestion and a worker request have separate controls. A supplied-text worker cannot use the lead’s connectors. Review again after a change to the manifest."
+      ],
+      "evidence": [
+        "Agent-Orchestrator / app/skill_flow.py",
+        "Agent-Orchestrator / docs/skill-packs.md"
+      ],
+      "status": "implemented"
+    },
+    {
+      "id": "inbox",
+      "label": "Task inbox",
+      "group": "measurement",
+      "parent": "measurement",
+      "summary": "Filter saved jobs, inspect an answer and see what awaits review.",
+      "details": [
+        "The inbox is a read-only view. Use the corresponding review controls to accept or return work. A completed response and an accepted answer are different states."
+      ],
+      "evidence": [
+        "Agent-Orchestrator / app/task_inbox.py",
+        "Agent-Orchestrator / app/task_panel.py"
+      ],
+      "status": "implemented"
+    },
+    {
+      "id": "mix",
+      "label": "Team mix",
+      "group": "workers",
+      "parent": "workers",
+      "summary": "Compare accepted contributions with a target and preview how additional work would change the mix.",
+      "details": [
+        "A forecast changes no saved targets. Inspect the saved evidence behind model scorecards and check remaining allowances separately."
+      ],
+      "evidence": [
+        "Agent-Orchestrator / app/team_mix.py",
+        "OpenWhispr / src/components/mission/TeamAnalysis.tsx"
+      ],
+      "status": "implemented"
+    },
+    {
+      "id": "experiments",
+      "label": "Experiments",
+      "group": "measurement",
+      "parent": "measurement",
+      "summary": "Compare recorded conditions, outputs, elapsed time and reported usage.",
+      "details": [
+        "A comparison depends on the inputs and recorded conditions. A missing usage reading cannot establish zero cost."
+      ],
+      "evidence": [
+        "Agent-Orchestrator / app/experiment_page.py",
+        "Agent-Orchestrator / app/experiment_runs.py"
+      ],
+      "status": "implemented"
+    },
+    {
+      "id": "visualizer",
+      "label": "Voice visualizer and VR",
+      "group": "voice",
+      "parent": "voice",
+      "summary": "See readback as animated letters. Explore voice commands and dashboard shortcuts on desktop or in the editor.",
+      "details": [
+        "The VR surface has its own controls and runtime. Opening a view cannot confirm headset playback."
+      ],
+      "evidence": [
+        "OpenWhispr / ui/readback-avatar/build-liquid.cjs",
+        "OpenWhispr / ui/readback-avatar/vr-runtime.js",
+        "OpenWhispr / ui/readback-avatar/voice-commands.js"
+      ],
+      "status": "implemented"
+    },
+    {
+      "id": "docked",
+      "label": "Docked control panel",
+      "group": "voice",
+      "parent": "voice",
+      "summary": "Open the shared panel beside a conversation in VS Code.",
+      "details": [
+        "Use the exact video, Blender or coding skills shortcut to select a filtered catalog. The extension passes a fixed identifier to the desktop app."
+      ],
+      "evidence": [
+        "OpenWhispr / src/helpers/workspaceDashboards.js",
+        "OpenWhispr / tools/vscode-voice-visualizer/src/controlPanelTab.js"
       ],
       "status": "implemented"
     }
@@ -958,7 +1143,7 @@
     {
       "from": "astra",
       "to": "lead",
-      "label": "Default owner",
+      "label": "Eligible Codex lead",
       "kind": "flow"
     },
     {
@@ -976,7 +1161,7 @@
     {
       "from": "handoff",
       "to": "fable",
-      "label": "Starts the configured Fable route",
+      "label": "Can transfer to Claude",
       "kind": "flow"
     },
     {
@@ -1194,6 +1379,132 @@
       "to": "safe_send",
       "label": "Selects intended destination",
       "kind": "flow"
+    },
+    {
+      "from": "readback_inbox",
+      "to": "visualizer",
+      "label": "Visualizes replies",
+      "kind": "flow"
+    },
+    {
+      "from": "visualizer",
+      "to": "docked",
+      "label": "Opens a panel",
+      "kind": "flow"
+    },
+    {
+      "from": "commands",
+      "to": "docked",
+      "label": "Selects a dashboard",
+      "kind": "flow"
+    },
+    {
+      "from": "docked",
+      "to": "packs",
+      "label": "Opens a filtered catalog",
+      "kind": "flow"
+    },
+    {
+      "from": "docked",
+      "to": "mission",
+      "label": "Displays the workspace",
+      "kind": "flow"
+    },
+    {
+      "from": "commands",
+      "to": "relay",
+      "label": "Selects the mailbox",
+      "kind": "flow"
+    },
+    {
+      "from": "relay",
+      "to": "lead",
+      "label": "Routes a message",
+      "kind": "flow"
+    },
+    {
+      "from": "mission",
+      "to": "workshop",
+      "label": "Collects ideas",
+      "kind": "flow"
+    },
+    {
+      "from": "workshop",
+      "to": "goals",
+      "label": "Defines a check",
+      "kind": "flow"
+    },
+    {
+      "from": "workshop",
+      "to": "packs",
+      "label": "Chooses task tools",
+      "kind": "flow"
+    },
+    {
+      "from": "packs",
+      "to": "plan_review",
+      "label": "Previews the selected text",
+      "kind": "flow"
+    },
+    {
+      "from": "plan_review",
+      "to": "dispatch",
+      "label": "Optional approved request",
+      "kind": "flow"
+    },
+    {
+      "from": "mission",
+      "to": "routines",
+      "label": "Reuses steps",
+      "kind": "flow"
+    },
+    {
+      "from": "mission",
+      "to": "mix",
+      "label": "Forecasts contributions",
+      "kind": "flow"
+    },
+    {
+      "from": "mission",
+      "to": "inbox",
+      "label": "Opens saved jobs",
+      "kind": "flow"
+    },
+    {
+      "from": "task_record",
+      "to": "inbox",
+      "label": "Displays saved work",
+      "kind": "flow"
+    },
+    {
+      "from": "inbox",
+      "to": "integration",
+      "label": "Informs review",
+      "kind": "flow"
+    },
+    {
+      "from": "mix",
+      "to": "team_plan",
+      "label": "Informs planning",
+      "kind": "flow"
+    },
+    {
+      "from": "viewer",
+      "to": "experiments",
+      "label": "Compares recorded conditions",
+      "kind": "flow"
+    },
+    {
+      "from": "goals",
+      "to": "integration",
+      "label": "Shows evidence",
+      "kind": "flow"
+    },
+    {
+      "from": "handoff",
+      "to": "gemini",
+      "label": "Can transfer to an Antigravity lead",
+      "kind": "flow"
     }
   ],
   "groups": [
@@ -1302,11 +1613,40 @@
         "usefulness",
         "brain_dashboard"
       ]
+    },
+    {
+      "id": "create",
+      "label": "Turn an idea into a task",
+      "summary": "A proposal can become a goal or a reviewed task. Only an explicit send starts a separate job.",
+      "node_ids": [
+        "mission",
+        "workshop",
+        "goals",
+        "packs",
+        "plan_review",
+        "dispatch",
+        "task_record",
+        "inbox",
+        "integration"
+      ]
+    },
+    {
+      "id": "shortcut",
+      "label": "Open task tools",
+      "summary": "A spoken command opens the chosen project and filter. Stop at the preview to keep the task local.",
+      "node_ids": [
+        "home_mic",
+        "stt",
+        "commands",
+        "docked",
+        "packs",
+        "plan_review"
+      ]
     }
   ],
   "counts": {
-    "components": 57,
-    "connections": 62,
-    "native_slots": 4
+    "components": 69,
+    "connections": 83,
+    "walkthroughs": 6
   }
 }

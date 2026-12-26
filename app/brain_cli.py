@@ -9,7 +9,8 @@ from brain_store import BrainStore
 from storage_budget import StorageLimitError
 from jev_profiles import PROFILES
 
-DELEGATED={'eval':('brain_eval','Hand-labelled recall test: extract cases, then A/B retrieval settings'),
+DELEGATED={'suggestions':('brain_suggestions','Discover, judge and review evidence-backed memory relationships'),
+           'eval':('brain_eval','Hand-labelled recall test: extract cases, then A/B retrieval settings'),
            'curator':('brain_curator','Read-only report of contradictions, duplicates and stale memories'),
            'inbox':('brain_session_inbox','Review native agent sessions captured as memory candidates')}
 
@@ -29,7 +30,9 @@ def main(argv=None):
     search=sub.add_parser('search');search.add_argument('query');search.add_argument('--project',required=True);search.add_argument('--user',default='local');search.add_argument('--limit',type=int);search.add_argument('--max-chars',type=int);search.add_argument('--hops',type=int);search.add_argument('--context-only',action='store_true')
     search.add_argument('--depth',choices=['compact','balanced','deep'],default='compact')
     search.add_argument('--strategy',choices=['auto','keyword','graph','semantic'],default='auto')
-    search.add_argument('--no-jev',action='store_true',help='Keep this search local: skip Jev (OpenRouter) ranking even when enabled')
+    ranking=search.add_mutually_exclusive_group()
+    ranking.add_argument('--no-jev',dest='jev',action='store_false',default=None,help='Skip Jev ranking even when enabled')
+    ranking.add_argument('--jev',action='store_true',default=None,help='Request configured paid Jev ranking even for a direct match')
     search.add_argument('--profile',choices=PROFILES,default='general')
     search.add_argument('--jev-shape',choices=['rubric','choice'],help='Jev question format for this search; defaults to the configured one')
     for command in ('semantic-status','semantic-index'):
@@ -94,7 +97,7 @@ def main(argv=None):
         elif args.command=='supersede':result=brain.supersede(args.old_id,args.new_id,args.actor,args.reason)
         elif args.command=='relate':result=brain.relate(args.source_id,args.target_id,args.relation,args.actor)
         elif args.command=='search':
-            result=brain.search(args.query,args.project,args.user,args.limit,args.max_chars,args.hops,strategy=args.strategy,profile=args.profile,depth=args.depth,jev=not args.no_jev,jev_shape=args.jev_shape)
+            result=brain.search(args.query,args.project,args.user,args.limit,args.max_chars,args.hops,strategy=args.strategy,profile=args.profile,depth=args.depth,jev=args.jev,jev_shape=args.jev_shape)
             if args.context_only:
                 print(result['context']);return 0
         elif args.command in ('semantic-status','semantic-index'):

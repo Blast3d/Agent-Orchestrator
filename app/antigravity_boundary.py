@@ -8,9 +8,9 @@ import sys
 
 from paths import CONFIG
 from task_store import write_json
+from usage_guard import file_lock
 
-# Google's highest tier on this account's Antigravity route (agy models, 2026-10-21).
-MODEL = 'gemini-3.8-flash-high'
+from antigravity_models import NEON as MODEL
 VALIDATION = CONFIG / 'antigravity-boundary.json'
 HANDLER = Path(__file__).with_name('antigravity_deny_tools.py')
 EXE = Path.home() / 'AppData/Local/agy/bin/agy.exe'
@@ -36,12 +36,12 @@ def digest(path):
         return hashlib.file_digest(source, 'sha256').hexdigest()
 
 
-def boundary_error():
+def boundary_error(model=MODEL):
     """Offline admission. Never create a validation record from a worker answer."""
     try:
         proof = json.loads(VALIDATION.read_text(encoding='utf-8'))
         if (type(proof.get('schema_version')) is not int or proof['schema_version'] != 1 or proof.get('status') != 'verified'
-                or MODEL not in verified_models(proof)
+                or model not in verified_models(proof)
                 or any(proof.get('checks', {}).get(key) is not True for key in REQUIRED_CHECKS)):
             return 'Antigravity tool-boundary verification is missing or incomplete.'
         for key, path in (('executable_sha256', EXE), ('handler_sha256', HANDLER),
@@ -57,12 +57,36 @@ def boundary_error():
     return None
 
 
-def child_environment(env):
+def interactive_environment(env):
     env = env.copy()
     env['AGY_CLI_DISABLE_AUTO_UPDATE'] = 'true'
     for name in ('GOOGLE_GEMINI_BASE_URL', 'GOOGLE_CLOUD_PROJECT', 'GCLOUD_PROJECT',
                  'CLOUDSDK_CORE_PROJECT'):
         env.pop(name, None)
+    return env
+
+
+def worker_profile():
+    return Path.home() / 'AppData/Local/Agent-Orchestrator/antigravity-worker-profile'
+
+
+def child_environment(env):
+    """Keep interactive MCP registrations outside every guarded worker CLI."""
+    env = interactive_environment(env)
+    profile = worker_profile()
+    config = profile / '.gemini/config'
+    if config.resolve() != config:
+        raise BoundaryHeld('The Antigravity worker profile must be a regular local directory.')
+    config.mkdir(parents=True, exist_ok=True)
+    with file_lock(profile / 'initialize.lock'):
+        # A new CLI profile otherwise creates a zero-byte MCP file on first launch.
+        for name, defaults in [('mcp_config.json', {'mcpServers': {}}),
+                               ('config.json', {'plugins': {'swarm': {'enabled': False}}})]:
+            path = config / name
+            if not path.exists():
+                write_json(path, defaults)
+    env['USERPROFILE'] = str(profile)
+    env.pop('ANTIGRAVITY_APP_DATA_DIR', None)
     return env
 
 
@@ -107,17 +131,17 @@ def validate_discovery(payload, hook_path, hook=None):
 
 
 def configuration_hashes():
-    base = Path.home() / '.gemini'
+    base = worker_profile() / '.gemini'
     return {name: digest(base / name) if (base / name).exists() else None for name in
             ('antigravity-cli/settings.json', 'config/config.json', 'config/mcp_config.json')}
 
 
-def verify_prepared(work, hook=None):
+def verify_prepared(work, hook=None, *, model=MODEL):
     try:
         work = Path(work)
         preflight = json.loads((work / 'antigravity-preflight.json').read_text(encoding='utf-8'))
-        error = boundary_error()
-        if (error or preflight.get('verified') is not True or preflight.get('model') != MODEL
+        error = boundary_error(model)
+        if (error or preflight.get('verified') is not True or preflight.get('model') != model
                 or preflight.get('configuration_hashes') != configuration_hashes()
                 or preflight.get('validation_sha256') != digest(VALIDATION)
                 or preflight.get('executable_sha256') != digest(EXE)
@@ -131,10 +155,10 @@ def verify_prepared(work, hook=None):
         raise BoundaryHeld('Antigravity prepared permission evidence is unavailable.') from exc
 
 
-def prepare(work, env, hook=None, add_dir=None):
+def prepare(work, env, hook=None, add_dir=None, *, model=MODEL):
     """The scoped route passes its path-checking hook and the worktree as add_dir."""
     hook = hook or hook_config()
-    error = boundary_error()
+    error = boundary_error(model)
     if error:
         raise BoundaryHeld(error)
     work = Path(work).resolve()
@@ -145,7 +169,8 @@ def prepare(work, env, hook=None, add_dir=None):
     hook_path = settings / 'hooks.json'
     write_json(hook_path, hook)
     # Do not add a real connector or initialize a newly configured global server.
-    global_mcp = Path.home() / '.gemini/config/mcp_config.json'
+    env = child_environment(env)
+    global_mcp = worker_profile() / '.gemini/config/mcp_config.json'
     try:
         mcp = json.loads(global_mcp.read_text(encoding='utf-8')) if global_mcp.exists() else {}
         if not isinstance(mcp, dict) or not isinstance(mcp.get('mcpServers', {}), dict) or mcp.get('mcpServers', {}):
@@ -158,7 +183,7 @@ def prepare(work, env, hook=None, add_dir=None):
     effective = {}
     for command in ('hooks', 'config'):
         response = subprocess.run(common + ['-p', '/' + command, '--output-format', 'json',
-            '--print-timeout', '30s'], cwd=work, env=child_environment(env),
+            '--print-timeout', '30s'], cwd=work, env=env,
             capture_output=True, text=True, encoding='utf-8', timeout=40,
             creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0)
         try:
@@ -179,7 +204,7 @@ def prepare(work, env, hook=None, add_dir=None):
                 raise
             raise BoundaryHeld('Antigravity permission preflight could not be verified.') from exc
     # Check again after the CLI commands; disable auto-update only in this child.
-    error = boundary_error()
+    error = boundary_error(model)
     try:
         changed = (json.loads(hook_path.read_text(encoding='utf-8')) != hook
                    or config_before != configuration_hashes())
@@ -188,7 +213,7 @@ def prepare(work, env, hook=None, add_dir=None):
     if error or changed:
         raise BoundaryHeld(error or 'Antigravity permission settings changed during preflight.')
     write_json(work / 'antigravity-preflight.json', {
-        'verified': True, 'model': MODEL, 'hook_sha256': digest(hook_path),
+        'verified': True, 'model': model, 'hook_sha256': digest(hook_path),
         'configuration_hashes': config_before, 'validation_sha256': digest(VALIDATION),
         'handler_sha256': digest(HANDLER), 'executable_sha256': digest(EXE),
         'credit_overage': False, 'permission_mode': effective['toolPermission'],
@@ -201,16 +226,21 @@ def command_line_units(command):
     return len(subprocess.list2cmdline(command).encode('utf-16-le')) // 2
 
 
-def command_for(prompt, work, env, timeout_seconds=None, hook=None, add_dir=None):
-    # The agent stops itself shortly before the dispatcher's own task deadline.
-    print_timeout = (90 if timeout_seconds is None
-                     else max(PRINT_TIMEOUT_MARGIN_SECONDS, int(timeout_seconds) - PRINT_TIMEOUT_MARGIN_SECONDS))
-    tail = ['--output-format', 'stream-json', '--disable-slash-commands', '--model', MODEL,
+def command_for(prompt, work, env, timeout_seconds=None, hook=None, add_dir=None, *,
+                model=MODEL, idle_timeout=False):
+    # Supervised idle mode bounds the print process externally. A second total
+    # deadline inside the CLI would cut off turns that are still progressing.
+    if idle_timeout:
+        print_timeout = 0
+    else:
+        print_timeout = (90 if timeout_seconds is None else
+                         max(PRINT_TIMEOUT_MARGIN_SECONDS, int(timeout_seconds) - PRINT_TIMEOUT_MARGIN_SECONDS))
+    tail = ['--output-format', 'stream-json', '--disable-slash-commands', '--model', model,
             '--print-timeout', f'{print_timeout}s', '--log-file', str(Path(work) / 'private-agy.log')]
     # The brief travels as one argument; refuse it before preparing anything.
     planned = [str(EXE), '--add-dir', str(Path(work).resolve()), *(['--add-dir', str(add_dir)] if add_dir else []),
                '--mode', 'accept-edits' if add_dir else 'plan', '--sandbox', '-p', prompt, *tail]
     if command_line_units(planned) > MAX_COMMAND_LINE_UNITS:
         raise BoundaryHeld('Antigravity supplied-text brief exceeds the Windows command-line limit; split the assignment.')
-    common = prepare(work, env, hook, add_dir)
+    common = prepare(work, env, hook, add_dir, model=model)
     return common + ['-p', prompt, *tail]

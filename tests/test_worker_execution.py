@@ -19,11 +19,12 @@ class ExecutionTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
 
-    def run_child(self, code, stream=True, timeout=3, stdin=None):
+    def run_child(self, code, stream=True, timeout=3, stdin=None, *, idle_timeout=False):
         command = [sys.executable, '-u', '-c', code]
         if stream:
             command += ['--output-format', 'stream-json']
-        return invoke_cloud(command, stdin, self.root, os.environ.copy(), timeout_seconds=timeout)
+        return invoke_cloud(command, stdin, self.root, os.environ.copy(), timeout_seconds=timeout,
+                            idle_timeout=idle_timeout)
 
     def test_timeout_retains_partial_answer_and_safe_progress(self):
         code = '''import json,sys,time
@@ -93,6 +94,49 @@ print(json.dumps({'type':'result','is_error':False,'result':'finished'}))
             self.run_child("import time; print('{\"type\":\"result\",\"is_error\":false,\"result\":\"done\"}'); time.sleep(10)", timeout=0.8)
         self.assertEqual(raised.exception.cause, 'timeout')
         self.assertTrue(raised.exception.progress['terminal_received'])
+
+    def test_active_turn_can_outlast_its_silence_window(self):
+        result = self.run_child('''import json, time
+for _ in range(8):
+    print(json.dumps({'type': 'stream_event', 'event': {'delta': {'type': 'thinking_delta'}}}))
+    time.sleep(0.16)
+print(json.dumps({'type': 'result', 'is_error': False, 'result': 'complete', 'usage': {'output_tokens': 9}}))
+''', timeout=0.9, idle_timeout=True)
+        self.assertGreater(result.progress['elapsed_s'], 0.9)
+        self.assertEqual(result.progress['timeout_policy'], 'inactivity')
+        self.assertEqual(result.progress['event_count'], 9)
+        self.assertEqual(json.loads(result.stdout)['usage'], {'output_tokens': 9})
+
+    def test_noise_during_silence_does_not_reset_watchdog(self):
+        code = '''import json, sys, time
+print(json.dumps({'type': 'system', 'subtype': 'init'}))
+for _ in range(40):
+    print('invalid json')
+    print(json.dumps({'type': 'heartbeat'}))
+    print('diagnostic', file=sys.stderr)
+    time.sleep(0.12)
+'''
+        with self.assertRaises(WorkerInterrupted) as raised:
+            self.run_child(code, timeout=0.9, idle_timeout=True)
+        failure = raised.exception
+        self.assertEqual(failure.cause, 'idle_timeout')
+        self.assertTrue(failure.process_terminated)
+        self.assertFalse(failure.progress['terminal_received'])
+        self.assertEqual(failure.progress['last_activity_s'], failure.progress['first_event_s'])
+        self.assertGreater(failure.progress['malformed_events'], 0)
+        self.assertGreaterEqual(failure.progress['idle_for_s'], 0.9)
+
+    def test_completed_turn_survives_stuck_cli_cleanup(self):
+        code = '''import json, time
+print(json.dumps({'type': 'result', 'is_error': False, 'result': 'complete', 'usage': {'output_tokens': 4}}))
+time.sleep(10)
+'''
+        with patch('worker_execution.TERMINAL_EXIT_GRACE_SECONDS', 0.2):
+            result = self.run_child(code, timeout=1.2, idle_timeout=True)
+        self.assertEqual(result.progress['process_status'], 'terminal_cleanup')
+        self.assertTrue(result.progress['local_process_terminated'])
+        self.assertTrue(result.progress['terminal_received'])
+        self.assertEqual(json.loads(result.stdout)['usage'], {'output_tokens': 4})
 
     def test_buffered_json_and_stderr_are_drained_together(self):
         result = self.run_child("import sys,json; data=sys.stdin.read(); sys.stderr.write('x'*200000); print(json.dumps({'response':data}))", stream=False, stdin='supplied brief')

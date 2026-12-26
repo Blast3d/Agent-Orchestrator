@@ -1,5 +1,11 @@
 # Provider routing and execution
 
+For the current Antigravity model ladder, read `orchestrator.py tiers`. Neon
+XHigh and Carbon High can lead. The supplied-text worker checks its requested
+model against the saved proof for the installed CLI. A Google lead can use the
+workspace MCP server and native reviewer profiles. For cross-family child jobs
+use `orchestrator.py helpers` and the format in `docs/antigravity-leads.md`.
+
 Read the installed version's help and the live tool schema before executing a
 command. These are routing instructions, not a claim that every listed tool is
 installed, authenticated, free, or available in every host.
@@ -137,6 +143,24 @@ an empty custom-agent tools list was not sufficient. File, command, web,
 delegation, messaging and scheduling denials were exercised. MCP and hook-timeout
 boundaries were not fully tested then. That original project-specific decision
 was superseded by the reusable adapter validation described below.
+
+## Image tasks (Codex and Antigravity)
+
+`run codex|gemini --image-task` gives the worker image generation and nothing else.
+Codex keeps its supplied-text configuration and switches on only `image_generation`
+and `code_mode_host`. References are staged into the job folder and attached with
+`-i`. Antigravity stays in plan mode behind a per-job gate. The gate allows only the
+`image-generator` subagent, `generate_image` with references inside the job's `refs`
+folder, and messages between the job's own agents. Each route needs a current
+`config/image-proofs/<worker>.json` from `python app/image_validation.py codex|gemini`.
+Each proof lists the models it covers; validate ASTRA and Sol separately. Image tasks
+run without recall. They hold briefs that name a location outside the job folder: a
+drive path (drive-relative included), a UNC path, a leading `/` or `\`, `file:/`, `~/`,
+`~user/`, `../`, `%VAR%`, any `$name` or `${...}` expansion, or a URL with a scheme.
+The reason is that Codex's image tool reads any local image it is given. Codex
+would also offer `collaboration.*` sub-agent tools, invisibly from inside code mode.
+Image mode removes them with `agents.enabled=false`, and validation checks by side
+effect that no sub-agent runs. See `docs/image-workers.md`.
 
 ## Grok from xAI
 

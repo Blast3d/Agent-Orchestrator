@@ -82,7 +82,9 @@ class Transport:
         if state['owner'] != 'astra' or state['session'] != self.run.name:
             raise ValueError('Exact authorized owner/session required')
         self.project = read(self.run / 'run.json')['project_id']
-        self.guide = (ROOT / 'app/assets/orchestration-context.md').read_text(encoding='utf-8')
+        # Startup binds exact bytes. Keep historical worker prompt line endings.
+        self.guide_source = (ROOT / 'app/assets/orchestration-context.md').read_bytes().decode('utf-8')
+        self.guide = self.guide_source.replace('\r\n', '\n').replace('\r', '\n')
         self.empty = self.run / 'empty-workspace'
         self.empty.mkdir(exist_ok=True)
         self.schema = self.run / 'review/response-schema.json'
@@ -112,7 +114,7 @@ class Transport:
         state = self.coordinator.checkpoint(checkpoint, 'astra', state['session'], state['generation'])
         packet = start_run(run=self.run, owner='astra', session=state['session'], generation=state['generation'],
                            no_memory=True, query=self.query)
-        assert packet['operating_context']['context'] == self.guide
+        assert packet['operating_context']['context'] == self.guide_source
         return packet
 
     def call(self, identifier, provider, prompt, memory=False):
@@ -160,7 +162,8 @@ class Transport:
 
     def native(self, identifier, prompt, memory, directory):
         started = time.monotonic()
-        recalled = BrainStore(ROOT).search(self.query, self.project) if memory else None
+        force_jev = self.condition.get('memory_ranking_mode') == 'jev'
+        recalled = BrainStore(ROOT).search(self.query, self.project, jev=True if force_jev else None) if memory else None
         record=read(directory/'record.json')
         record.update(memory_telemetry(recalled,native=True))
         self.persist(directory,record)
@@ -270,6 +273,8 @@ class Transport:
                 '--assignment-id',self.run.name+'-'+identifier,'--task','Tern experiment '+identifier,
                 '--category','memory-experiment','--size','small','--no-auto-fallback','--require-brief-check']
         argv += ['--memory-query',self.query] if memory else ['--no-memory']
+        if memory and self.condition.get('memory_ranking_mode') == 'jev':
+            argv.append('--memory-jev')
         if worker=='claude':argv += ['--claude-model','opus','--claude-effort','medium']
         started=time.monotonic()
         record=read(directory/'record.json')

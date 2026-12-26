@@ -52,6 +52,21 @@ class TeamPlanningTests(unittest.TestCase):
         self.assertEqual(codex_led['worker_allocation'], {'gemini': 1, 'grok': 1, 'claude': 1})
         self.assertEqual(planner.allocate(4, ['codex', 'grok', 'gemini']), {'gemini': 2, 'grok': 1, 'codex': 1})
 
+    def test_report_reads_team_mix_and_keeps_each_non_lead_family(self):
+        from team_mix import default_mix
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / 'runtime/team-mix.json'
+            path.parent.mkdir()
+            shares = {'OpenAI': 5, 'Anthropic': 85, 'Google': 5, 'xAI': 5}
+            path.write_text(json.dumps(dict(default_mix(), shares=shares, preset=None)), encoding='utf-8')
+            report = planner.build_report(root, task_type='audit', independent_workstreams=6, owner='astra')
+            self.assertEqual(report['plan']['participation_targets'], shares)
+            self.assertEqual(report['plan']['lead_target'], 5)
+            self.assertEqual(report['plan']['worker_allocation'], {'gemini': 1, 'grok': 1, 'claude': 6})
+            self.assertIn('Worker allocation by team mix', planner.render(report))
+            self.assertNotIn('Near-equal', planner.render(report))
+
     def test_large_audit_uses_waves_and_counts_reviewers_separately(self):
         plan = planner.recommend('audit', 6, 4, {'capacity': 4, 'status': 'ready'})
         self.assertEqual(plan['producer_assignments'], 6)

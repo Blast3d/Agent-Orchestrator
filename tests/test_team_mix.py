@@ -260,10 +260,12 @@ class TeamMixTests(unittest.TestCase):
             tm.read_run_mix(self.run)
 
     def test_describe_and_lead(self):
-        summary = tm.describe()
+        from unittest.mock import patch
+        with patch('lead_selection.run_owner', return_value='neon'):
+            summary = tm.describe()
         self.assertEqual(summary['scope'], 'global')
         self.assertIsNone(summary['run_id'])
-        self.assertIsNone(summary['lead_family'])
+        self.assertEqual(summary['lead_family'], 'Google')
         self.assertEqual(summary['history_count'], 0)
         self.assertEqual(summary['model_calls'], 0)
         self.assertEqual(summary['families'], list(tm.FAMILIES))

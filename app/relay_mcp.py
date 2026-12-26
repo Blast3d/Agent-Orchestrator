@@ -158,7 +158,7 @@ def tool_result(value, error=False):
     return result
 
 
-def handle(message, workspaces):
+def handle(message, workspaces, *, server=SERVER, instructions=INSTRUCTIONS, tools=TOOLS, dispatch=None):
     """One JSON-RPC message in, one response (or None for notifications) out."""
     if not isinstance(message, dict) or message.get('jsonrpc') != '2.0' or not isinstance(message.get('method'), str):
         return {'jsonrpc': '2.0', 'id': message.get('id') if isinstance(message, dict) else None,
@@ -170,15 +170,15 @@ def handle(message, workspaces):
         if method == 'initialize':
             requested = params.get('protocolVersion')
             result = {'protocolVersion': requested if requested in PROTOCOLS else PROTOCOLS[0],
-                      'capabilities': {'tools': {'listChanged': False}}, 'serverInfo': SERVER,
-                      'instructions': INSTRUCTIONS}
+                      'capabilities': {'tools': {'listChanged': False}}, 'serverInfo': server,
+                      'instructions': instructions}
         elif method == 'ping':
             result = {}
         elif method == 'tools/list':
-            result = {'tools': TOOLS}
+            result = {'tools': tools}
         elif method == 'tools/call':
             try:
-                result = tool_result(call_tool(params.get('name'), params.get('arguments'), workspaces))
+                result = tool_result((dispatch or call_tool)(params.get('name'), params.get('arguments'), workspaces))
             except (ValueError, OSError, TimeoutError) as error:
                 result = tool_result({'error': str(error)}, error=True)
         else:
@@ -189,7 +189,7 @@ def handle(message, workspaces):
     return {'jsonrpc': '2.0', 'id': ident, 'result': result}
 
 
-def serve(stdin, stdout, workspaces):
+def serve(stdin, stdout, workspaces, **server_options):
     """Newline-delimited JSON-RPC; batches are answered for clients on pre-2025-06-18 protocols."""
     while raw := stdin.readline(MAX_LINE + 1):
         if len(raw) > MAX_LINE and not raw.endswith(b'\n'):
@@ -205,7 +205,7 @@ def serve(stdin, stdout, workspaces):
                 replies = [{'jsonrpc': '2.0', 'id': None, 'error': {'code': -32700, 'message': 'Parse error'}}]
             else:
                 is_batch = isinstance(incoming, list) and bool(incoming)  # [] is one invalid request
-                replies = [r for r in (handle(m, workspaces) for m in (incoming if is_batch else [incoming]))
+                replies = [r for r in (handle(m, workspaces, **server_options) for m in (incoming if is_batch else [incoming]))
                            if r is not None]
                 if is_batch and replies:
                     replies = [replies]

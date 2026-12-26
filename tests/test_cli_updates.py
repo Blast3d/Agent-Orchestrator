@@ -400,6 +400,24 @@ class GeminiAdmissionTests(unittest.TestCase):
         self.assertEqual(calls, [])
         self.assertIn("updates verify antigravity", result)
 
+    def test_current_and_cached_timeout_verdict_explain_repair_before_retesting(self):
+        failed = {"status": "failed", "failures": [{"kind": "timeout_outcome"}]}
+        for response in (failed, {"status": "already_attempted", "attempt": failed}):
+            reason, calls = self.admission([self.DRIFT, self.DRIFT], verify=response)
+            self.assertEqual(calls, [1])
+            self.assertIn("Gemini did not start", reason)
+            self.assertIn("timeout check", reason)
+            self.assertIn("cached", reason)
+            self.assertIn("fix the cause", reason)
+            self.assertIn("updates verify antigravity --force", reason)
+
+    def test_cached_operational_error_has_different_retry_guidance(self):
+        cached = {"status": "already_attempted", "attempt": {"status": "error"}}
+        reason, _ = self.admission([self.DRIFT, self.DRIFT], verify=cached)
+        self.assertIn("an hour old", reason)
+        self.assertNotIn("--force", reason)
+        self.assertIsNone(self.admission([self.DRIFT, None], verify=cached)[0])
+
     def test_verifier_crash_is_reported_not_raised(self):
         def broken():
             raise RuntimeError("probe failed")

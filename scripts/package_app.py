@@ -27,6 +27,9 @@ PYTE_SOURCE_SHA256 = '5af970e843fa96a97149d64e170c984721f20e52227a2f57f0a54207f0
 SOURCE_DIRS = ('app', 'scripts', 'skills', 'extensions', 'tests', 'docs', 'launchers', '.github')
 ROOT_FILES = ('orchestrator.py', 'README.md', 'requirements.txt', '.gitignore',
               'Run Python.cmd', 'Setup.cmd', 'Orchestrator.cmd', 'THIRD-PARTY-NOTICES.md')
+# Only these reviewed files ship from config/ and .agents/. Never follow a
+# manifest reference into the packager's editor profiles or other workspaces.
+CATALOG_FILES = ('config/skill-packs.json', '.agents/skills/relay-request-triage/SKILL.md')
 SUFFIXES = {'.py', '.js', '.cjs', '.json', '.html', '.md', '.cmd', '.ps1', '.yaml', '.yml', '.txt'}
 EXCLUDED_PARTS = {'__pycache__', 'node_modules', '.git', '.claude', '.orchestration',
                   'runtime', 'runs', 'archive', 'vendor', '.venv'}
@@ -38,6 +41,11 @@ EXCLUDED_FILES = {'settings.local.json', 'validation.json', 'credentials.json',
 def source_files(root=ROOT):
     root = Path(root).resolve()
     candidates = [root / name for name in ROOT_FILES]
+    for name in CATALOG_FILES:
+        source = root / name
+        if not source.is_file() or source.resolve() != source:
+            raise ValueError('Missing or redirected skill catalog file: ' + name)
+        candidates.append(source)
     candidates.extend(root.glob('*.cmd'))
     for directory in SOURCE_DIRS:
         base = root / directory

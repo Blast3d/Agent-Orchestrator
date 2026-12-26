@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import hashlib
 import os
 import re
 import uuid
@@ -38,6 +39,42 @@ _WORKER_LABELS = {
     "local-chat": "Local Qwen worker",
 }
 
+_LEAD_KINDS = {
+    "astra": "codex", "sol": "codex", "claude": "claude-code", "fable": "claude-code",
+    "neon": "antigravity", "carbon": "antigravity",
+}
+
+
+def _canonical_uuid(value):
+    if not isinstance(value, str):
+        return False
+    try:
+        return str(uuid.UUID(value)) == value
+    except ValueError:
+        return False
+
+
+def native_readback_session(owner, environ):
+    variable = {"codex": "CODEX_THREAD_ID", "claude-code": "CLAUDE_CODE_SESSION_ID"}.get(_LEAD_KINDS.get(owner))
+    candidate = environ.get(variable) if variable else None
+    return candidate if _canonical_uuid(candidate) else None
+
+
+def resolve_helper_parent(owner, coordinator_session, run_id, native_session=None):
+    kind = _LEAD_KINDS.get(owner) if isinstance(owner, str) else None
+    if not kind or not all(isinstance(part, str) and 0 < len(part) <= 256
+                           and part.isprintable() and part == part.strip() for part in (coordinator_session, run_id)):
+        return None
+    if native_session is not None:
+        return (kind, native_session) if _canonical_uuid(native_session) else None
+    # A coordinator session is an operator-assigned identifier. Even a UUID-shaped one
+    # is not proof of which editor chat the lead used. Keep this run selectable separately.
+    digest = hashlib.sha256(b"helper-parent/v1")
+    for field in (run_id, owner, coordinator_session):
+        data = field.encode("utf-8")
+        digest.update(len(data).to_bytes(4, "big") + data)
+    return kind, "helper-run:" + digest.hexdigest()
+
 
 def announce_worker_result(
     result: Any,
@@ -66,16 +103,6 @@ def _announce(
     if flag in _OPT_OUT:
         return {"status": "skipped", "reason": "opt_out"}
 
-    session_raw = env.get("CLAUDE_CODE_SESSION_ID")
-    if not session_raw or not isinstance(session_raw, str):
-        return {"status": "skipped", "reason": "not_claude_code_lead"}
-    try:
-        session_id = str(uuid.UUID(session_raw))
-        if session_raw != session_id:
-            return {"status": "skipped", "reason": "invalid_session_id"}
-    except (ValueError, AttributeError, TypeError):
-        return {"status": "skipped", "reason": "invalid_session_id"}
-
     if not isinstance(result, dict):
         return {"status": "skipped", "reason": "invalid_result"}
     if result.get("status") != "awaiting_review":
@@ -93,6 +120,26 @@ def _announce(
     if not isinstance(response, str) or not response:
         return {"status": "skipped", "reason": "empty_response"}
 
+    binding = result.get("orchestration_startup")
+    if binding is None:
+        # Legacy, unbound Claude Code dispatch in the native lead process.
+        session_id = env.get("CLAUDE_CODE_SESSION_ID")
+        if not _canonical_uuid(session_id):
+            return {"status": "skipped", "reason": "invalid_session_id" if session_id else "unbound_lead"}
+        kind, route = "claude-code", "claude-code-helper"
+    else:
+        if not isinstance(binding, dict) or binding.get("run_id") != result.get("run_id"):
+            return {"status": "skipped", "reason": "invalid_lead_binding"}
+        coordinator = binding.get("coordinator")
+        if not isinstance(coordinator, dict) or type(coordinator.get("generation")) is not int or coordinator["generation"] < 1:
+            return {"status": "skipped", "reason": "invalid_lead_binding"}
+        parent = resolve_helper_parent(coordinator.get("owner"), coordinator.get("session"),
+                                       binding["run_id"], binding.get("native_readback_session"))
+        if not parent:
+            return {"status": "skipped", "reason": "invalid_lead_binding"}
+        kind, session_id = parent
+        route = "orchestrator-worker"
+
     path = Path(bridge_path) if bridge_path is not None else Path.home() / ".openwhispr" / "cli-bridge.json"
     bridge = _load_bridge(path)
     if isinstance(bridge, dict) and "status" in bridge:
@@ -103,6 +150,8 @@ def _announce(
     worker = result.get("worker")
     description = _WORKER_LABELS.get(worker if isinstance(worker, str) else "", "Worker")
     project = str(cwd if cwd is not None else os.getcwd())
+    if session_id.startswith("helper-run:"):
+        project = re.sub(r"-\d{8}T\d{6}Z-[0-9a-f]{8}$", "", binding["run_id"]).replace("-", " ")
     body = {
         "text": text,
         "sessionId": session_id,
@@ -111,8 +160,10 @@ def _announce(
         "description": description,
         "project": project,
     }
+    if binding is not None:
+        body["leadKind"] = kind
     payload = json.dumps(body).encode("utf-8")
-    url = f"http://127.0.0.1:{int(port)}/v1/readback/claude-code-helper"
+    url = f"http://127.0.0.1:{int(port)}/v1/readback/{route}"
     req = Request(
         url,
         data=payload,

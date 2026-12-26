@@ -138,7 +138,7 @@ class WorkspaceNavigationHTTPTests(unittest.TestCase):
                 navigation = {'Sec-Fetch-Site': site, 'Sec-Fetch-Mode': 'navigate',
                               'Sec-Fetch-Dest': 'document'}
                 with self.subTest(page=server.page_id, site=site):
-                    for route in ('/', '/usage', '/contributions'):
+                    for route in ('/', '/memory', '/skills', '/usage', '/contributions'):
                         self.assertEqual(self.request(server, route, headers=navigation)[0], 200, route)
                     for route in ('/health', '/workspace-navigation.js', '/api/services'):
                         self.assertEqual(self.request(server, route, headers=navigation, authorized=True)[0], 403, route)

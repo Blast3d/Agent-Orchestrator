@@ -524,6 +524,79 @@ class DashboardTests(unittest.TestCase):
         self.assertIn("scope.set('run',state.run)", PAGE)
         self.assertIn("$('crumb-viewer').href='/'+query", PAGE)
 
+    def test_inbox_and_curator_endpoints_require_auth_and_preserve_boundaries(self):
+        from brain_session_inbox import Inbox
+        from brain_store import BrainStore
+        inbox = Inbox(self.root)
+        facts = {
+            'agent': 'claude-code', 'session_id': 'sess-123', 'cwd': str(self.root / 'secret-dir'),
+            'started_at': '2026-11-28T10:00:00Z', 'ended_at': '2026-11-28T10:15:00Z',
+            'prompts': ['Fix Antigravity status wiring'], 'files': ['app/vscode_bots.py'],
+            'commands': ['pytest'], 'errors': [], 'final': 'Wired offline Antigravity status.',
+            'tool_calls': 3, 'truncated': False, 'interactive': True,
+        }
+        (self.root / 'secret-dir' / '.orchestration').mkdir(parents=True)
+        (self.root / 'secret-dir' / '.orchestration' / 'project.json').write_text(
+            json.dumps({'project_id': 'alpha'}), encoding='utf-8')
+        cap = inbox.capture(facts, known={'alpha'})
+        self.assertEqual(cap['status'], 'captured')
+        cid = cap['candidate_id']
+        self.assertEqual(self.request(path='/api/inbox', authorized=False)[0], 403)
+        self.assertEqual(self.request(path='/api/inbox?status=bogus')[0], 400)
+        status, _, listing = self.request(path='/api/inbox?project_id=alpha&status=pending')
+        self.assertEqual((status, listing['pending_total'], len(listing['candidates'])), (200, 1, 1))
+        self.assertEqual(self.request(path='/api/inbox/not-hex')[0], 400)
+        status, _, detail = self.request(path='/api/inbox/' + cid)
+        self.assertEqual(status, 200, detail)
+        self.assertNotIn('cwd', detail)
+        self.assertEqual(detail['id'], cid)
+        self.assertEqual(self.request('POST', '/api/inbox/accept', data={'candidate_id': cid, 'reviewer': 'Tester', 'note': 'too short'})[0], 400)
+        self.assertEqual(self.request('POST', '/api/inbox/accept', data={'candidate_id': cid, 'reviewer': 'Tester', 'note': 'Verified against code and tests cleanly.'}, authorized=False)[0], 403)
+        status, _, accepted = self.request('POST', '/api/inbox/accept', data={
+            'candidate_id': cid, 'reviewer': 'Tester', 'note': 'Verified against code and tests cleanly.',
+            'project_id': 'alpha', 'title': 'Verified Antigravity fix'})
+        self.assertEqual((status, accepted['status'], accepted['project_id']), (200, 'accepted', 'alpha'), accepted)
+        self.assertIn(accepted['memory_id'], self.store.items)
+        self.assertEqual(self.store.items[accepted['memory_id']]['status'], 'active')
+        facts2 = dict(facts, session_id='sess-456', prompts=['Discard noisy session'])
+        cid2 = inbox.capture(facts2, known={'alpha'})['candidate_id']
+        status, _, rej = self.request('POST', '/api/inbox/reject', data={
+            'candidate_id': cid2, 'reviewer': 'Tester', 'reason': 'Duplicate of earlier session.'})
+        self.assertEqual((status, rej['status']), (200, 'rejected'), rej)
+        self.assertEqual(self.request(path='/api/inbox?status=pending')[2]['pending_total'], 0)
+        self.assertEqual(self.request('POST', '/api/inbox/scan-codex', data={'hours': 0})[0], 400)
+        with patch('brain_session_inbox.scan_codex', return_value={'status': 'ok', 'scanned': 2, 'counts': {}, 'results': []}) as scan:
+            status, _, res = self.request('POST', '/api/inbox/scan-codex', data={'hours': 12})
+        self.assertEqual((status, res['scanned']), (200, 2))
+        scan.assert_called_once_with(self.root.resolve(), hours=12)
+        self.server.store_factory = lambda root: BrainStore(root=root)
+        self.assertEqual(self.request(path='/api/curator?project_id=alpha', authorized=False)[0], 403)
+        self.assertEqual(self.request(path='/api/curator?project_id=alpha&stale_days=0')[0], 400)
+        status, _, report = self.request(path='/api/curator?project_id=alpha')
+        self.assertEqual(status, 200, report)
+        self.assertEqual(report['project_id'], 'alpha')
+        self.assertIn('findings', report)
+        self.assertIn('counts', report)
+
+    def test_tasks_api_endpoints_are_gated_and_paginated(self):
+        job_id = 'a' * 32
+        folder = self.root / 'runs' / 'tasks' / job_id
+        folder.mkdir(parents=True)
+        record = {'job_id': job_id, 'task': 'Synthetic paginated task', 'worker': 'claude',
+                  'status': 'accepted', 'execution_status': 'succeeded', 'review_status': 'accepted',
+                  'created_at': '2026-11-28T10:00:00+00:00', 'finalized_at': '2026-11-28T10:02:00+00:00',
+                  'response': 'Full synthetic task response'}
+        (folder / 'result.json').write_text(json.dumps(record), encoding='utf-8')
+        self.assertEqual(self.request(path='/api/tasks', authorized=False)[0], 403)
+        self.assertEqual(self.request(path='/api/tasks?limit=101')[0], 400)
+        status, _, body = self.request(path='/api/tasks?page=1&limit=10')
+        self.assertEqual((status, body['total'], len(body['tasks'])), (200, 1, 1))
+        self.assertNotIn('answer', body['tasks'][0])
+        self.assertTrue(body['tasks'][0]['has_answer'])
+        self.assertEqual(self.request(path='/api/tasks/not-hex')[0], 400)
+        status, _, detail = self.request(path='/api/tasks/' + job_id)
+        self.assertEqual((status, detail['id'], detail['answer']), (200, job_id, 'Full synthetic task response'))
+
 
 if __name__ == '__main__':
     unittest.main()

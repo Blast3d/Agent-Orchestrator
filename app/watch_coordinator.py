@@ -8,15 +8,16 @@ from coordinator_transfer import CLAUDE, list_agents
 from claude_models import require_model_allowed
 from paths import ROOT
 
-PREFIXES = ('Claude Opus coordinator ', 'Fable coordinator ')
+MODELS = {'Claude Opus coordinator ': 'opus', 'Claude Sonnet coordinator ': 'sonnet',
+          'Fable coordinator ': 'claude-fable-5'}
+PREFIXES = tuple(MODELS)
 
 
 def session_allowed(row):
     model = row.get('model')
     name = str(row.get('name', ''))
     if not model:
-        model = ('opus' if name.startswith(PREFIXES[0])
-                 else 'claude-fable-5' if name.startswith(PREFIXES[1]) else None)
+        model = next((value for prefix, value in MODELS.items() if name.startswith(prefix)), None)
     if model:
         try:
             require_model_allowed(model)

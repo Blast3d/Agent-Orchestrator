@@ -108,6 +108,10 @@ class QuotaTests(unittest.TestCase):
         self.observe(2, key='second-window')
         self.assertFalse(self.guard.check('gemini')['allowed'])
 
+    def test_strict_allowance_preserves_precision_at_lead_threshold(self):
+        self.observe(5.004)
+        self.assertEqual(self.guard.check('gemini')['windows'][0]['remaining_pct'], 5.004)
+
     def test_reset_is_not_assumed_to_restore_quota(self):
         self.observe(90, reset=stamp(now() - timedelta(seconds=1)))
         self.assertFalse(self.guard.check('gemini')['allowed'])
@@ -212,6 +216,67 @@ class QuotaTests(unittest.TestCase):
         self.guard.observe([window('codex-five-hour', 90), window('codex-weekly', 15)], 'codex', complete=True,
             memberships={'codex': ['codex-five-hour', 'codex-weekly']})
         self.assertFalse(self.guard.check('codex', 'small')['allowed'])
+
+    def test_current_official_codex_bucket_map_retires_vanished_account_meters(self):
+        from quota_codex import parse_rate_limits
+        weekly = {'secondary': {'usedPercent': 96, 'windowDurationMins': 10080}}
+        old = parse_rate_limits({'rateLimitsByLimitId': {'codex': weekly, 'other': weekly}})
+        current = parse_rate_limits({'rateLimitsByLimitId': {'codex': weekly}})
+        for payload in (old, current):
+            with patch('usage_guard.subprocess.run', return_value=subprocess.CompletedProcess(
+                    [], 0, json.dumps(payload), '')):
+                self.assertTrue(self.guard.refresh('codex')['codex']['ok'])
+        checked = self.guard.check('codex')
+        self.assertFalse(any('usage unknown' in reason for reason in checked['reasons']))
+        self.assertEqual(min(w['remaining_pct'] for w in checked['windows']), 4)
+
+        self.guard.policy['worker_pools']['codex'] = ['codex-configured-window']
+        with patch('usage_guard.subprocess.run', return_value=subprocess.CompletedProcess(
+                [], 0, json.dumps(parse_rate_limits({'rateLimitsByLimitId': {'codex': weekly}})), '')):
+            self.assertTrue(self.guard.refresh('codex')['codex']['ok'])
+        self.assertTrue(any('codex-configured-window: usage unknown' in reason
+                            for reason in self.guard.check('codex')['reasons']))
+
+    def test_complete_claude_reader_retires_an_omitted_optional_meter(self):
+        from quota_admission import lead_remaining
+        from quota_tui import parse_claude_screen
+
+        self.guard.policy['quota_admission_mode'] = 'advisory'
+        account = ('Current session\n95% used\nResets 1am (America/Denver)\n'
+                   'Current week (all models)\n12% used\nResets Dec 8, 8am (America/Denver)\n')
+        optional = 'Current week (Sonnet only)\n15% used\nResets Dec 8, 8am (America/Denver)\n'
+        for display in (account + optional, account):
+            payload = parse_claude_screen(display, cli_version='2.1.288')
+            with patch('usage_guard.subprocess.run', return_value=subprocess.CompletedProcess(
+                    [], 0, json.dumps(payload), '')):
+                self.assertTrue(self.guard.refresh('claude')['claude']['ok'])
+        checked = self.guard.check('claude')
+        self.assertEqual(checked['reading_status'], 'fresh')
+        self.assertEqual({window['id'] for window in checked['windows']},
+                         {'claude-five-hour', 'claude-seven-day'})
+        self.assertEqual(lead_remaining(checked, advisory=True), 5)
+
+    def test_claude_optional_membership_keeps_newer_observations_and_configured_pools(self):
+        observed = now()
+        required = ['claude-five-hour', 'claude-seven-day']
+        optional = 'claude-seven-day-sonnet'
+        configured = 'claude-seven-day-opus'
+        self.guard.policy['worker_pools']['claude'].append(configured)
+
+        def windows(keys, age):
+            return [{'id': key, 'remaining_pct': 80, 'source': 'test',
+                     'observed_at': stamp(observed - timedelta(seconds=age))} for key in keys]
+
+        self.guard.observe(windows(required + [optional], 5), 'claude',
+                           memberships={'claude': required + [optional]})
+        self.guard.observe(windows(required, 10), 'claude', complete=True,
+                           memberships={'claude': required}, complete_bucket_map=True)
+        self.guard.observe(windows(required, 0), 'claude',
+                           memberships={'claude': required}, complete_bucket_map=True)
+        with self.guard.state() as data:
+            self.assertEqual(set(data['worker_pools']['claude']), set(required + [optional, configured]))
+            self.assertIn(optional, data['windows'])
+        self.assertFalse(self.guard.check('claude')['allowed'])
 
     def test_manual_source_does_not_change_pool_ownership(self):
         def window(key):

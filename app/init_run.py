@@ -142,6 +142,7 @@ Carry forward existing session authorization and constraints into run.json.
 
 
 def main():
+    from lead_selection import LEADS
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--workspace", type=Path, required=True)
     parser.add_argument("--name", required=True)
@@ -149,7 +150,7 @@ def main():
     parser.add_argument("--audience", default="Infer from current request")
     parser.add_argument("--deliverable", action="append", default=[])
     parser.add_argument("--project", help="Stable memory project; overrides .orchestration/project.json")
-    parser.add_argument("--lead", choices=("claude", "astra", "sol"),
+    parser.add_argument("--lead", choices=tuple(LEADS),
                         help="Lead for this run; defaults to the lead-orchestrator switch")
     args = parser.parse_args()
     try:

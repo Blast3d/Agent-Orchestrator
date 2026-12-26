@@ -68,7 +68,7 @@ def _identity(state):
     return {key: state[key] for key in ('owner', 'session', 'generation')}
 
 
-def _lead_summary(owner):
+def _lead_summary(owner, *, handoff=None):
     """Who leads this run versus who the switch selects; informational, never a gate."""
     from lead_selection import LEADS, describe, lead_for_owner
     run_lead = lead_for_owner(owner)
@@ -79,16 +79,21 @@ def _lead_summary(owner):
     options = {option['id']: option for option in (selected or {}).get('options', [])}
     label = LEADS[run_lead]['label']
     model = options.get(run_lead, {}).get('model_label') or LEADS[run_lead]['model_label']
+    # A resumed Codex handoff can predate a model upgrade on the lead switch.
+    if handoff and handoff.get('to') == owner and LEADS[run_lead]['app'] == 'Codex':
+        pinned = handoff.get('launch', {}).get('model') or handoff.get('receiving_model')
+        if pinned and pinned != LEADS[run_lead]['model'] and re.fullmatch(r'gpt-[0-9.]+-(?:astra|sol)', str(pinned)):
+            model = pinned
     line = f'Lead orchestrator for this run: {label}' + (f' ({model})' if model else '') + '.'
     summary = {'run_lead': run_lead, 'run_owner': owner,
                'selected_lead': selected['lead'] if selected else None,
-               'runner_up': selected['runner_up'] if selected else None}
+               'runner_up': (selected.get('alternate_lead', selected['codex_lead']) if run_lead == 'claude' else 'claude') if selected else None}
     summary['matches_switch'] = summary['selected_lead'] == run_lead
     if selected and not summary['matches_switch']:
         line += (f" The switch currently selects {LEADS[selected['lead']]['label']} for new runs;"
                  ' this run keeps its recorded lead.')
     if selected:
-        line += f" Runner-up at the 5% handoff: {LEADS[selected['runner_up']]['label']}."
+        line += f" Runner-up at the 5% handoff: {LEADS[summary['runner_up']]['label']}."
     summary['line'] = line
     return summary
 
@@ -141,7 +146,7 @@ def resume_preflight(*, run, owner, session, generation):
 
 def start_run(*, run=None, workspace=None, name=None, objective=None, project=None, lead=None,
               owner=None, session=None, generation=None, query=None, no_memory=False,
-              memory_depth='balanced', dry_run=False, automatic=False,
+              memory_depth='balanced', dry_run=False, automatic=False, routing_profile=None,
               root=ROOT, brain_factory=BrainStore, context_loader=None):
     """Prepare a bounded packet; existing runs require explicit lead authority."""
     if automatic:
@@ -151,7 +156,8 @@ def start_run(*, run=None, workspace=None, name=None, objective=None, project=No
             return {'status': 'disabled', 'created': False, 'provider_calls': 0,
                     'manual_available': True,
                     'reason': setting.get('reason', 'Automatic orchestration is Off; continue with the current agent.')}
-    if run is not None and any(value is not None for value in (workspace, name, objective, project, lead)):
+    if run is not None and any(value is not None for value in
+                               (workspace, name, objective, project, lead, routing_profile)):
         raise ValueError('Choose an existing --run or new-run creation options')
     if run is not None and any(value is None for value in (owner, session, generation)):
         raise ValueError('Resuming needs explicit --owner, --session and --generation')
@@ -166,7 +172,10 @@ def start_run(*, run=None, workspace=None, name=None, objective=None, project=No
         raise ValueError(QUERY_ERROR)
     operating = (context_loader or load_operating_context)()
     from brain_recall_budget import resolve
+    from adaptive_routing import PROFILES, startup_mix
     budget = resolve(memory_depth)
+    if routing_profile is not None and routing_profile not in PROFILES:
+        raise ValueError('Choose a supported routing profile')
     created = run is None
     if created:
         run, _ = create_run(workspace, name, objective, project_id=project, lead=lead,
@@ -183,26 +192,31 @@ def start_run(*, run=None, workspace=None, name=None, objective=None, project=No
         # An omitted recall needs no query; only a real search is bounded.
         if not no_memory and not _valid_query(search):
             raise ValueError(QUERY_ERROR)
+        shared = {'results': [], 'context': ''}
         if no_memory:
             recalled = {'query': search if _valid_query(search) else None,
                         'project_id': project_id, 'user_id': 'local',
                         'results': [], 'context': '', 'context_chars': 0,
                         'status': 'not_requested', 'reason': 'explicit_no_memory'}
         else:
-            recalled = brain_factory(Path(root)).search(search, project_id, depth=budget['depth'])
+            from brain_shared import recall_shared
+            brain = brain_factory(Path(root))
+            recalled = brain.search(search, project_id, depth=budget['depth'])
+            shared = recall_shared(brain, search, project_id)
         calls = 0 if no_memory else (recalled.get('retrieval') or {}).get('provider_calls')
         calls = calls if type(calls) is int and calls >= 0 else None
-        selection = _lead_summary(state['owner'])
+        selection = _lead_summary(state['owner'], handoff=state.get('handoff'))
         # A run keeps its policy generation (v1 two-family, v2 near-equal tasks or
         # v3 team mix), re-derived for the current lead after any handoff.
         recorded = None if created else _recorded_policy(coordinator.run)
         provider_policy = (policy_for(state['owner'], recorded) if isinstance(recorded, dict)
                            else plan(state['owner']))
         policy_text = json.dumps(provider_policy, sort_keys=True)
-        run_mix = None
+        run_mix = routing = None
         if provider_policy['schema_version'] >= 3:
-            # The run copies the default mix once; later sliders retune only this copy.
-            run_mix = team_mix.init_run_mix(coordinator.run, team_mix.read_global(root))
+            run_mix, routing = startup_mix(
+                root, coordinator.run, manifest['objective'], profile=routing_profile,
+                created=created, learn=not no_memory)
         relay = _relay_inbox(root, manifest['run_id'])
         relay_text = _relay_section(relay)
         # Hash comparison only: report a changed Antigravity binary before Gemini is planned.
@@ -223,10 +237,20 @@ def start_run(*, run=None, workspace=None, name=None, objective=None, project=No
                   'provider_policy_sha256': hashlib.sha256(policy_text.encode('utf-8')).hexdigest(),
                   'project_memory': recalled, 'provider_calls': calls,
                   'evidence_limit': 'Prepared for the lead; this is not proof of reading, obedience or native-worker delivery.'}
+        from worker_readback import native_readback_session
+        native = native_readback_session(owner, os.environ)
+        if native:
+            packet['native_readback_session'] = native
         if relay_text:
             packet['relay_inbox'] = relay
         if update_text:
             packet['cli_updates'] = {'antigravity': 'updated', 'auto_verify': True}
+        if routing:
+            packet['adaptive_routing'] = {
+                key: routing[key] for key in ('profile', 'tier', 'enabled', 'shares', 'learned_points')
+            }
+        if shared['context']:
+            packet['shared_memory'] = shared
         if run_mix is not None:
             current = run_mix['current']
             packet['team_mix'] = {key: current[key] for key in ('shares', 'tolerance', 'tiers', 'preset')}
@@ -239,8 +263,11 @@ def start_run(*, run=None, workspace=None, name=None, objective=None, project=No
                            + ', '.join(f'{family} {shares[family]}%' for family in team_mix.FAMILIES)
                            + f" (±{packet['team_mix']['tolerance']} points; lead family "
                            + provider_policy['lead_family'] + '). Delegate to reach the targets; '
-                           + 'only the user retunes the mix. `orchestrator.py balance --run RUN` or `run auto` '
-                           + 'picks the family furthest below its target. JEV advice does not count.\n\n')
+                           + 'only the user retunes the mix. Plan meaningful work by share before assigning it. '
+                           + 'Refresh the contribution audit and run `orchestrator.py balance --run RUN` while '
+                           + 'useful work remains. Balance and `run auto` prioritize missing families and share '
+                           + 'shortfalls with current evidence, otherwise they estimate from assignment counts. '
+                           + 'JEV advice does not count.\n\n')
         else:
             policy_line = ('Every non-lead family (' + ', '.join(provider_policy['cross_family_workers'])
                            + ') must deliver accepted work, and they share accepted worker tasks near-equally. '
@@ -252,17 +279,23 @@ def start_run(*, run=None, workspace=None, name=None, objective=None, project=No
         while True:
             empty_reason = ('Project recall was explicitly omitted.' if no_memory
                             else 'No current project evidence fit this startup packet.')
+            shared_text = packet.get('shared_memory', {}).get('context', '')
             rendered = ('# Orchestration startup packet\n\n' + packet['evidence_limit'] + '\n\n'
                         + selection['line'] + '\n\n'
                         + '## Provider family policy\n\n'
                         + policy_line
                         + '```json\n' + policy_text + '\n```\n\n'
                         + operating['context'] + relay_text + update_text + '\n\n## Project recall\n\n'
-                        + (recalled['context'] or empty_reason) + '\n')
+                        + (recalled['context'] or empty_reason) + '\n'
+                        + ('\n## Shared Brain guidance\n\n' + shared_text if shared_text else ''))
             packet['packet_sha256'] = hashlib.sha256(rendered.encode('utf-8')).hexdigest()
             serialized = (json.dumps(packet, indent=2) + '\n').replace('\n', os.linesep).encode('utf-8')
             if len(serialized) <= 64 * 1024:
                 break
+            if not recalled.get('results') and 'shared_memory' in packet:
+                del packet['shared_memory']
+                packet['shared_memory_delivery'] = 'Omitted to fit the 64 KiB receipt bound'
+                continue
             if not recalled.get('results'):
                 raise ValueError('Startup packet exceeds its 64 KiB bound')
             from brain_recall import _pack
@@ -280,6 +313,13 @@ def start_run(*, run=None, workspace=None, name=None, objective=None, project=No
         if 'native_work' not in manifest:
             manifest['native_work'] = True
             write_json(coordinator.run / 'run.json', manifest)
+        if Path(root).resolve() == ROOT:
+            from viewer_runs import ViewerRuns
+            try:
+                ViewerRuns(root).register(coordinator.run)
+            except (OSError, ValueError, RecursionError):
+                # A viewer index is optional and must never interrupt a prepared run.
+                pass
         return packet
 
 
@@ -476,7 +516,15 @@ def closeout_run(run, *, owner, session, generation, root=ROOT, final_report=Non
         native = []
         retired = {}
         hosted = {}
+        routing_observations = []
         source_hashes = {}
+        from routing_outcomes import observation_for_task
+
+        def observe(canonical):
+            observation = observation_for_task(canonical, coordinator.run, project)
+            if observation:
+                routing_observations.append(observation)
+
         for job in jobs or []:
             def validate_task(job=job):
                 directory = safe_path(root, root / 'runs/tasks' / job)
@@ -494,6 +542,7 @@ def closeout_run(run, *, owner, session, generation, root=ROOT, final_report=Non
                     retired[job] = disposition
                     return disposition
                 if canonical.get('status') == canonical.get('review_status') == 'rejected':
+                    observe(canonical)
                     return {'decision': 'rejected', 'memory_required': False}
                 if canonical.get('status') == canonical.get('execution_status') == 'failed':
                     return {'decision': 'failed', 'memory_required': False}
@@ -515,6 +564,7 @@ def closeout_run(run, *, owner, session, generation, root=ROOT, final_report=Non
                     hosted[job] = {'actor': actor, 'event': events[0],
                                    'synthetic': canonical.get('synthetic_input') is True
                                        or canonical.get('count_as_build_worker') is False}
+                    observe(canonical)
                 return dict(receipt, decision='accepted')
             check('task:' + job, validate_task)
         native_required = manifest.get('native_work') is True or any(
@@ -656,6 +706,18 @@ def closeout_run(run, *, owner, session, generation, root=ROOT, final_report=Non
             manifest.update(status='completed', completed_utc=result['checked_at'])
             manifest['contribution_audit'] = dict(manifest.get('contribution_audit', {}), status='complete')
             write_json(coordinator.run / 'run.json', manifest)
+            # The projection has its own receipt and can be retried by closeout.
+            # A storage failure here leaves the verified completion intact.
+            try:
+                from adaptive_routing import read_run_decision
+                from routing_outcomes import record_completed_run
+                routing = read_run_decision(coordinator.run)
+                if routing and routing.get('enabled'):
+                    result['routing_outcomes'] = record_completed_run(
+                        root, coordinator.run, project, routing['profile'], routing_observations)
+                    write_json(coordinator.run / 'closeout.json', result)
+            except Exception as exc:
+                result['routing_outcomes'] = {'status': 'held', 'reason': type(exc).__name__}
         elif manifest.get('status') == 'completed':
             # Keep the prior timestamp as historical evidence, but withdraw the
             # current completion claim when a new verification no longer passes.
@@ -677,6 +739,7 @@ def closeout_run(run, *, owner, session, generation, root=ROOT, final_report=Non
 
 
 def main(argv=None):
+    from lead_selection import LEADS
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='command', required=True)
     start = commands.add_parser('start')
@@ -685,7 +748,10 @@ def main(argv=None):
     start.add_argument('--name')
     start.add_argument('--objective')
     start.add_argument('--project')
-    start.add_argument('--lead', choices=['claude', 'astra', 'sol'],
+    from adaptive_routing import PROFILES
+    start.add_argument('--routing-profile', choices=PROFILES,
+                       help='Choose a routing profile for a new run; defaults to the objective')
+    start.add_argument('--lead', choices=tuple(LEADS),
                        help='Lead for a new run; defaults to the lead-orchestrator switch')
     start.add_argument('--query')
     start.add_argument('--no-memory', action='store_true')
@@ -706,6 +772,9 @@ def main(argv=None):
     command = args.pop('command')
     try:
         result = start_run(**args) if command == 'start' else closeout_run(**args)
+        if command == 'start' and result['status'] == 'prepared':
+            from lead_usage_monitor import arm
+            result['lead_usage_monitor'] = arm(result['run'], **result['coordinator'])
         print(json.dumps(result, ensure_ascii=True))
         return 0 if result['status'] in ('prepared', 'completed', 'ready', 'disabled') else 2
     except (OSError, ValueError, RuntimeError) as exc:

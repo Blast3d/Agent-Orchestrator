@@ -22,7 +22,44 @@ table{width:100%;border-collapse:collapse;font-size:.9rem}.table-wrap{overflow:a
 .status{display:inline-block;padding:2px 8px;border-radius:999px;border:1px solid var(--ws-line-strong)}
 ul.plain{margin:0;padding-left:1.2rem}@media(max-width:390px){dl{grid-template-columns:1fr}header,main,.panel{padding:10px}}
 
-__WORKSPACE_NAV_STYLE__</style>
+__WORKSPACE_NAV_STYLE__
+body{max-width:1500px;padding:18px 28px 48px;font:15px/1.5 var(--ws-font)}
+header,main{padding:0;border:0}.panel{border:1px solid var(--ws-line);padding:20px 22px;margin:16px 0;border-radius:14px}
+h1{font-size:clamp(24px,3vw,30px);letter-spacing:-.03em}
+#banner{font-size:14px;margin:4px 0 15px}#banner:empty{display:none}
+.experiment-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) auto;gap:12px;align-items:end}
+.experiment-filters label{display:grid;gap:5px;font-size:13px;color:var(--muted);font-weight:600}
+.experiment-filters select{width:100%;font-weight:400;font-size:15px}
+select,button{font-family:inherit;border-radius:8px;cursor:pointer}
+button{font-size:14px;font-weight:600;padding:8px 14px}
+button:hover,button[aria-pressed=true]{border-color:var(--accent);background:var(--ws-nav-current);color:var(--accent)}
+#hist{margin:8px 0 0;color:var(--muted);font-size:13px}
+#detail h2{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:21px;margin:0}
+#detail .status{font-size:13px;font-weight:600;background:var(--ws-surface-2);color:var(--text);border:1px solid var(--ws-line)}
+#detail .status.done{color:var(--ws-good);background:var(--ws-good-bg);border-color:var(--ws-good-line)}
+#detail .status.failed{color:var(--ws-bad);background:var(--ws-bad-bg);border-color:var(--ws-bad-line)}
+.cards{grid-template-columns:repeat(6,minmax(0,1fr));gap:0;border:1px solid var(--ws-line);background:var(--ws-surface-2);border-radius:10px;margin:15px 0}
+.card{padding:12px 16px;background:none;border:0;color:var(--muted);font-size:13px}
+.card strong{color:var(--text);font-size:21px;font-variant-numeric:tabular-nums}
+.panel p{font-size:14px;margin:7px 0}.panel h3{font-size:17px;margin:20px 0 8px}
+.panel summary{color:var(--accent);font-size:14px;padding:6px 0;font-weight:600}
+.panel dt,.panel .muted{font-size:14px}.panel dd{margin:0;font-size:14px}
+.panel th{background:var(--ws-surface-2);color:var(--muted);font-weight:600}
+.panel table{font-variant-numeric:tabular-nums}.panel .table-wrap{border:1px solid var(--ws-line);border-radius:10px}
+.panel tr:last-child td{border:0}.panel .row button{min-height:36px}
+#outwrap{scroll-margin-top:18px}#outwrap h2{margin:0}
+@media(max-width:960px){.cards{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:720px){
+ body{padding:12px 16px 32px}.panel{padding:15px}.experiment-filters{grid-template-columns:minmax(0,1fr) auto}
+ .experiment-filters label:first-child{grid-column:1/-1}.card{padding:10px}.card strong{font-size:18px}
+ .panel :is(table,tbody,tr,td){display:block}.panel thead{position:absolute;clip-path:inset(50%);height:1px;width:1px;overflow:hidden}
+ .panel tbody tr{padding:9px 12px}.panel tbody tr+tr{border-top:1px solid var(--ws-line)}
+ .panel td{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;border:0;max-width:none;padding:4px 0}
+ .panel td::before{content:attr(data-label);color:var(--muted)}
+}
+@media(max-width:440px){.cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(forced-colors:active){button[aria-pressed=true]{outline:2px solid Highlight}}
+</style>
 </head>
 <body>
 __WORKSPACE_NAV__
@@ -31,7 +68,7 @@ __WORKSPACE_NAV__
 </header>
 <main>
 <p id="banner" class="muted" role="status">Loading…</p>
-<div class="row">
+<div class="experiment-filters">
 <label>Suite <select id="suite"></select></label>
 <label>Condition <select id="cond"></select></label>
 <button type="button" id="reload">Reload</button>
@@ -41,7 +78,7 @@ __WORKSPACE_NAV__
 </main>
 <section class="panel" id="detail" hidden></section>
 <section class="panel" id="outwrap" hidden>
-<h2>Output</h2>
+<div class="row"><h2 id="out-heading" tabindex="-1">Output</h2><button id="output-return" type="button">Back to results</button></div>
 <pre id="out" tabindex="0"></pre>
 </section>
 <script nonce="__NONCE__" src="/workspace-navigation.js" defer></script>
@@ -88,7 +125,7 @@ function rosterNote(m,family){
   const c=m.contestant_count,h=m.helper_count;
   if(family==='jev_memory') return 'One Claude Opus contestant at medium effort, zero helpers, and a fresh supplied-text session per condition.';
   if(c===1 && h===0) return 'Solo: one OpenAI contestant, zero helper bots. Its sequential calls carry its own conversation; ASTRA setup is separate.';
-  return 'Contestants '+fmt(c)+', helpers '+fmt(h)+'. Call count is not worker count.';
+  return 'One worker can make several calls.';
 }
 function renderList(){
   const sEl=$('suite'), cEl=$('cond');
@@ -102,14 +139,15 @@ function renderList(){
   },selCond);
   selCond=cEl.value||'';
   $('empty').hidden=suites.length>0;
-  $('banner').textContent=suites.length?'Select a condition to inspect its own usage (not suite totals).':'';
+  $('banner').textContent=suites.length?'Choose a condition to inspect its results and usage.':'';
 }
 function kv(dl,k,v){dl.appendChild(el('dt',k));dl.appendChild(el('dd',v));}
 function table(headers,rows){
+  if(!rows.length){const note=el('p','No records for this condition.');note.className='muted';return note;}
   const t=el('table'); const thead=el('thead'); const tr=el('tr');
-  headers.forEach(h=>tr.appendChild(el('th',h))); thead.appendChild(tr); t.appendChild(thead);
+  headers.forEach(h=>{const th=el('th',h);th.scope='col';tr.appendChild(th);}); thead.appendChild(tr); t.appendChild(thead);
   const tb=el('tbody');
-  rows.forEach(r=>{const tr=el('tr'); r.forEach(c=>{const td=el('td'); if(c&&c.nodeType) td.appendChild(c); else td.textContent=c==null?'Unknown':String(c); tr.appendChild(td);}); tb.appendChild(tr);});
+  rows.forEach(r=>{const tr=el('tr'); r.forEach((c,i)=>{const td=el('td');td.dataset.label=headers[i]; if(c&&c.nodeType) td.appendChild(c); else td.textContent=c==null?'Unknown':String(c); tr.appendChild(td);}); tb.appendChild(tr);});
   t.appendChild(tb); const wrap=el('div');wrap.className='table-wrap';wrap.tabIndex=0;wrap.appendChild(t);return wrap;
 }
 function gradeBlock(title,g){
@@ -119,8 +157,12 @@ function gradeBlock(title,g){
   (g.groups||[]).forEach(gr=>wrap.appendChild(el('p', gr.name+': '+fmt(gr.passed)+'/'+fmt(gr.total))));
   const filt=el('div'); filt.className='row';
   ['all','normal','edge','unclassified'].forEach(f=>{
-    const b=el('button',f); b.type='button'; b.dataset.f=f;
-    b.addEventListener('click',()=>{caseFilters[title]=f;drawCases(list,g.cases||[],f,title);});
+    const b=el('button',f[0].toUpperCase()+f.slice(1)); b.type='button'; b.dataset.f=f;
+    b.setAttribute('aria-pressed',String((caseFilters[title]||'all')===f));
+    b.addEventListener('click',()=>{
+      for(const btn of filt.children)btn.setAttribute('aria-pressed',String(btn===b));
+      caseFilters[title]=f;caseOpen[title]=true;drawCases(list,g.cases||[],f,title);
+    });
     filt.appendChild(b);
   });
   wrap.appendChild(el('p','Checks are correlated with the condition; they do not change usage totals and have no per-case tokens.'));
@@ -142,7 +184,10 @@ function drawCases(host,cases,f,key){
 }
 function renderDetail(d){
   const host=$('detail'); host.hidden=false; host.textContent='';
-  const h=el('h2', (d.label||d.id||'Condition')+' · '+(d.status||'')); host.appendChild(h);
+  const h=el('h2', d.label||d.id||'Condition');
+  const status=el('span',d.status||'Unknown');
+  status.className='status'+(['complete','completed','succeeded'].includes(d.status)?' done':d.status==='failed'?' failed':'');
+  h.appendChild(status);host.appendChild(h);
   const hist=$('hist');
   if(d.historical){
     hist.hidden=false; hist.textContent='';
@@ -157,7 +202,8 @@ function renderDetail(d){
   [['Contestants',m.contestant_count],['Helper bots',m.helper_count],['Worker calls',m.calls],['Wall seconds',m.wall_seconds],['Input tokens',m.input_tokens],['Output tokens',m.output_tokens]].forEach(([k,v])=>{const c=el('div',k);c.className='card';c.appendChild(el('strong',num(v)));cards.appendChild(c);});
   host.appendChild(cards);host.appendChild(el('p',rosterNote(m,d.family)));
   if(m.observed_contestant_count!==undefined)host.appendChild(el('p','Contestants with recorded calls: '+num(m.observed_contestant_count)+' of '+num(m.contestant_count)+' declared.'));
-  host.appendChild(el('p', 'Memory: '+fmt(mem.mode)+' · '+num((mem.ids||[]).length)+' supplied memories.'));
+  const memoryCount=(mem.ids||[]).length;
+  host.appendChild(el('p','Memory · '+fmt(mem.mode)+' · '+num(memoryCount)+' supplied '+(memoryCount===1?'memory.':'memories.')));
   const dl=el('dl');
   kv(dl,'Condition',d.id); kv(dl,'Experiment',d.experiment_id); kv(dl,'Run',d.run_id);
   kv(dl,'Status',fmt(d.status)); kv(dl,'Memory mode',fmt(mem.mode)); kv(dl,'Memory project',fmt(mem.project_id));
@@ -170,11 +216,10 @@ function renderDetail(d){
   kv(dl,'Setup', (d.setup&&d.setup.note)||'Measured usage excludes setup/controller.');
   kv(dl,'Setup usage known', d.setup&&d.setup.usage_known===true?'yes':'no');
   const meta=el('details');meta.appendChild(el('summary','Run identity, memory scope and setup accounting'));meta.appendChild(dl);host.appendChild(meta);
-  host.appendChild(el('p','Usage below belongs to this execution. Setup and the coordinating conversation are excluded; their usage was not measured.'));
-  host.appendChild(el('h3','Usage totals')); host.appendChild(el('p', usageLine(u.totals)));
+  host.appendChild(el('h3','Condition usage')); host.appendChild(el('p', usageLine(u.totals)));
   if(u.totals?.unknown_usage_calls)host.appendChild(el('p',num(u.totals.unknown_usage_calls)+' calls have incomplete token reports. Affected totals stay Unknown; the reported subtotal includes only available measurements.'));
-  host.appendChild(el('p','Unknown means the measurement was not recorded or could not be reconciled. Tokens do not establish a charge; billing needs separate verification.'));
   const accounting=el('details');accounting.appendChild(el('summary','How usage is counted'));
+  accounting.appendChild(el('p','Usage excludes setup and the coordinating conversation. Unknown means the measurement was missing or could not be reconciled. Verify billing separately.'));
   accounting.appendChild(el('p','Cached input is part of input usage, not an extra total. Provider reports are reconciled before adding them. Failed calls remain included when their usage is available.'));
   accounting.appendChild(el('p','Reported input subtotal: '+num(u.totals?.known_input_tokens)+' · Reported output subtotal: '+num(u.totals?.known_output_tokens)));
   host.appendChild(accounting);
@@ -186,6 +231,7 @@ function renderDetail(d){
   host.appendChild(table(['Worker ID','Name','Provider','Role','Requested model','Effort','Reported models','Calls','Helpers'],
     (d.roster||[]).map(r=>[r.worker_id,r.name,r.provider,r.role,fmt(r.requested_model),fmt(r.requested_effort),(r.actual_models||[]).join(', ')||'Not reported',num(r.calls),num(r.helper_count)])));
   host.appendChild(el('h3','Calls'));
+  if(!d.calls?.length)host.appendChild(el('p','No calls were recorded for this condition.'));
   (d.calls||[]).forEach(c=>{
     const section=el('div');section.className='call-details';
     section.appendChild(el('p',c.id+' · '+c.provider+' · '+c.status));
@@ -207,17 +253,26 @@ function renderDetail(d){
     b.addEventListener('click',()=>loadOut(a.id));
     art.appendChild(b);
   });
-  host.appendChild(art);
+  host.appendChild(art.children.length?art:el('p','No saved artifacts for this condition.'));
   host.appendChild(gradeBlock('Initial checks', d.grades&&d.grades.initial));
   host.appendChild(gradeBlock('Final checks', d.grades&&d.grades.final));
   if(d.grades&&d.grades.note) host.appendChild(el('p', d.grades.note));
   (d.notes||[]).forEach(n=>host.appendChild(el('p',n)));
 }
+let outputTrigger;
+$('output-return').addEventListener('click',()=>{
+  const target=outputTrigger?.isConnected?outputTrigger:$('cond');
+  target.focus();target.scrollIntoView({block:'center'});
+});
 async function loadOut(item,preserve=false){
   if(!detail)return;
   const revision=++outputEpoch,run=detail.experiment_id,condition=detail.id;
   outScroll=preserve?$('out').scrollTop:0;
   outItem=item; $('outwrap').hidden=false; if(!preserve)$('out').textContent='Loading…';
+  if(!preserve){
+    outputTrigger=document.activeElement;
+    $('out-heading').focus({preventScroll:true});$('outwrap').scrollIntoView({block:'start'});
+  }
   try{
     const r=await fetchApi('/api/experiment-output?run='+encodeURIComponent(run)+'&condition='+encodeURIComponent(condition)+'&item='+encodeURIComponent(item));
     const j=await readJson(r);
@@ -266,7 +321,11 @@ async function loadDetail(preserve){
     if(signature!==detailSignature){renderDetail(j);detailSignature=signature;}
     if(preserve) window.scrollTo(0,y);
     if(outItem) loadOut(outItem,true);
-  }catch(e){ if(id!==inflight) return; $('detail').hidden=false; $('detail').textContent=''; $('detail').appendChild(el('p', e.message||String(e))).className='err'; }
+  }catch(e){
+    if(id!==inflight)return;
+    detail=null;detailSignature='';outputEpoch++;$('outwrap').hidden=true;
+    $('detail').hidden=false;$('detail').textContent='';$('detail').appendChild(el('p', e.message||String(e))).className='err';
+  }
 }
 function changed(){inflight++;outputEpoch++;outItem='';detail=null;detailSignature='';$('outwrap').hidden=true;$('detail').hidden=true;wantRun='';wantCond='';history.replaceState(null,'','/experiments?run='+encodeURIComponent(selSuite)+'&condition='+encodeURIComponent(selCond));loadDetail(false);}
 $('suite').addEventListener('change',()=>{selSuite=$('suite').value;selCond='';renderList();changed();});

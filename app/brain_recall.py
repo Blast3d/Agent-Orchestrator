@@ -7,7 +7,7 @@ import uuid
 from contextlib import nullcontext
 
 from brain_store import digest, now, scope, text
-from brain_retrieval import match_quality, plan, keyword_phrases
+from brain_retrieval import direct_match, match_quality, plan, keyword_phrases, query_terms
 from storage_budget import StorageLimitError
 from usage_guard import file_lock
 
@@ -26,18 +26,33 @@ def _source_room(row, source_keys):
     return True
 
 
+def direct_edges(con, seed, project, user, at):
+    """Specific reviewed links only. A generic association needs an explicit graph lookup."""
+    return con.execute("""SELECT r.* FROM relations r
+        JOIN memories m ON m.id=CASE WHEN r.source_id=? THEN r.target_id ELSE r.source_id END
+        WHERE (r.source_id=? OR r.target_id=?) AND r.relation IN ('solves','depends_on','supports')
+          AND r.valid_from<=? AND (r.valid_to IS NULL OR r.valid_to>?)
+          AND m.project_id=? AND m.user_id=? AND m.status='active'
+          AND m.valid_from<=? AND (m.valid_to IS NULL OR m.valid_to>?)
+        ORDER BY m.importance DESC,r.valid_from DESC,r.id LIMIT 40""",
+        (seed, seed, seed, at, at, project, user, at, at)).fetchall()
+
+
 def _expand_graph(store,con,state,candidates,sources,excluded,at):
     """Expand current seed memories only after optional provider work finishes."""
     retrieval=state['retrieval'];stage=time.perf_counter()
-    frontier=sorted(candidates,key=lambda key:(-candidates[key]['score'],key))[:12]
-    for depth in range(retrieval['graph_hops']):
+    direct=state.get('direct_id') if state['limit']>1 else None
+    frontier=[direct] if direct else sorted(candidates,key=lambda key:(-candidates[key]['score'],key))[:12]
+    for depth in range(1 if direct else retrieval['graph_hops']):
         following=[]
         for memory_id in frontier:
-            edges=con.execute('''SELECT * FROM relations WHERE (source_id=? OR target_id=?)
+            edges=direct_edges(con,direct,state['project'],state['user'],at) if direct else con.execute('''SELECT * FROM relations WHERE (source_id=? OR target_id=?)
                 AND relation!='supersedes' AND valid_from<=? AND (valid_to IS NULL OR valid_to>?)
                 ORDER BY id LIMIT 40''',(memory_id,memory_id,at,at)).fetchall()
             for edge in edges:
+                if direct and len(following)>=min(2,state['limit']-1):break
                 other=edge['target_id'] if edge['source_id']==memory_id else edge['source_id'];row=store._row(con,other)
+                if direct and other in candidates:continue
                 if row['project_id']!=state['project'] or row['user_id']!=state['user']:continue
                 if not _source_room(row,state['source_keys']):state['limited']=True;continue
                 if not store._current(row,at,sources,excluded):continue
@@ -46,6 +61,9 @@ def _expand_graph(store,con,state,candidates,sources,excluded,at):
                     result=store._public(row);result.update(score=round(candidates[memory_id]['score']*.45,6),reason=f"Related by {edge['relation']} to {memory_id}; hop {depth+1}",related_ids=[memory_id],retrieval_method='graph')
                     candidates[other]=result;following.append(other);retrieval['graph_added']+=1
         frontier=following[:20]
+    if direct and retrieval['graph_added']:
+        retrieval.update(route='graph', graph_hops=1, graph_policy='direct',
+            reason='Auto: one complete local match with current supporting evidence, one hop.')
     retrieval['timings_ms']['graph']=_ms(stage) if retrieval['graph_hops'] else 0.0
 
 
@@ -163,6 +181,11 @@ def _finish(store,con,state,candidates,sources,excluded,record_trace):
     results,context,omitted=_pack(store,ordered[:state['budget']['candidate_limit']],
         state['max_chars'],state['limited'],excluded,max_results=state['limit'])
     retrieval=state['retrieval'];timings=retrieval['timings_ms']
+    if (state['adaptive_jev'] and state.get('direct_id') and results
+            and results[0]['id']==state['direct_id'] and not results[0].get('truncated')
+            and not state['limited'] and not omitted and not retrieval['contradiction_count']):
+        from brain_jev import record_local_skip
+        record_local_skip(store, state['project'], retrieval, len(results))
     timings['packing']=_ms(stage)
     lookup=_ms(state['started']);trace_id=None
     retrieval['context_tokens']=None
@@ -199,7 +222,7 @@ def _finish(store,con,state,candidates,sources,excluded,record_trace):
             'retrieval':retrieval}
 
 
-def search(store,query,project_id,user_id='local',limit=6,max_chars=8000,hops=None,*,strategy='auto',record_trace=True,profile='general',_candidate_pool=None,_budget=None,_trace_allocation=None):
+def search(store,query,project_id,user_id='local',limit=6,max_chars=8000,hops=None,*,strategy='auto',record_trace=True,profile='general',_candidate_pool=None,_budget=None,_trace_allocation=None,_adaptive_jev=False):
     started=time.perf_counter();query=text(query,'Query',500)
     project_id,user_id=scope(project_id),scope(user_id,'User')
     from brain_recall_budget import resolve
@@ -213,7 +236,8 @@ def search(store,query,project_id,user_id='local',limit=6,max_chars=8000,hops=No
         'timings_ms':dict.fromkeys(('lexical','graph','semantic','packing','trace','total'),0.0)}
     state={'started':started,'query':query,'project':project_id,'user':user_id,'limit':limit,'max_chars':max_chars,
            'limited':False,'inspected':0,'empty':False,'retrieval':retrieval,'source_keys':set(),'checked_source_keys':set(),
-           'candidate_pool':_candidate_pool,'budget':budget,'trace_allocation':_trace_allocation}
+           'candidate_pool':_candidate_pool,'budget':budget,'trace_allocation':_trace_allocation,
+           'adaptive_jev':_adaptive_jev}
     candidates={};sources={};excluded={};at=now()
     with file_lock(store.lock),store._connection() as con:
         stage=time.perf_counter()
@@ -224,11 +248,15 @@ def search(store,query,project_id,user_id='local',limit=6,max_chars=8000,hops=No
             return _finish(store,con,state,candidates,sources,excluded,record_trace)
         expression=' OR '.join('"'+term.replace('"','""')+'"' for term in keyword_phrases(query))
         if expression:
-            hits=con.execute('''SELECT m.rowid,bm25(memory_fts,3.0,1.0,2.0) AS lexical
+            # Repeated body mentions can saturate BM25 even at a low body weight.
+            # For multi-term lookups add an independent title/tag score. Body-only
+            # rows keep their original order, and complete matches still win below.
+            hits=con.execute('''SELECT m.rowid, bm25(memory_fts,3.0,1.0,2.0)
+              + CASE WHEN ? THEN bm25(memory_fts,3.0,0.0,2.0) ELSE 0 END AS lexical
               FROM memory_fts CROSS JOIN memories m ON m.rowid=memory_fts.rowid
               WHERE memory_fts MATCH ? AND m.project_id=? AND m.user_id=? AND m.status='active'
               AND m.valid_from<=? AND (m.valid_to IS NULL OR m.valid_to>?)
-              ORDER BY lexical,m.id LIMIT 1001''',(expression,project_id,user_id,at,at))
+              ORDER BY lexical,m.id LIMIT 1001''',(len(query_terms(query))>1,expression,project_id,user_id,at,at))
             for index,hit in enumerate(hits):
                 if index>=1000:state['limited']=True;break
                 row=con.execute('SELECT * FROM memories WHERE rowid=?',(hit['rowid'],)).fetchone()
@@ -246,6 +274,8 @@ def search(store,query,project_id,user_id='local',limit=6,max_chars=8000,hops=No
         # Prefer a complete fact match over a partial high-BM25 hit.
         if quality['level'] in ('exact','strong') and quality.get('matched_id') in candidates:
             candidates[quality['matched_id']]['score']+=2
+            if strategy=='auto' and hops is None and not state['limited'] and not route['graph_hops']:
+                state['direct_id']=direct_match(query,candidates,quality)
         retrieval['timings_ms']['lexical']=_ms(stage)
         retrieval['route']='graph' if route['graph_hops'] else 'keyword'
         if not route['use_semantic'] or state['limited']:

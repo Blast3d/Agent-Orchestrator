@@ -106,8 +106,9 @@ class JevIntegrationTests(unittest.TestCase):
                     con.execute('UPDATE memories SET ' + field + '=? WHERE id=?', (value, item['id']))
                     con.commit()
                 return self.response(count=1)
-            with patch('jev_openrouter.evaluate', side_effect=provider):
-                result = self.brain.search(field, 'alpha', record_trace=False)
+            with patch('jev_openrouter.evaluate', side_effect=provider) as evaluate:
+                result = self.brain.search(field, 'alpha', record_trace=False, jev=True)
+            evaluate.assert_called_once()
             self.assertNotIn(item['id'], [r['id'] for r in result['results']])
 
     def test_truncated_valid_content_can_be_scored(self):

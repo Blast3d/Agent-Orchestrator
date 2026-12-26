@@ -31,7 +31,7 @@ class DispatchTests(unittest.TestCase):
         self.args = argparse.Namespace(worker='claude', prompt_file=self.prompt,
             output=self.root / 'answer.json', task='Audit dispatcher', size='small')
         self.payload = {'result': 'Specific answer for Codex to independently check.',
-            'modelUsage': {'claude-sonnet-test': {'inputTokens': 15, 'outputTokens': 23}},
+            'modelUsage': {'claude-opus-5-5': {'inputTokens': 15, 'outputTokens': 23}},
             'usage': {'input_tokens': 15, 'output_tokens': 23}, 'total_cost_usd': 0.012}
         self.invoke = Mock(return_value=subprocess.CompletedProcess(['native-worker'], 0,
                                                                   json.dumps(self.payload), ''))
@@ -50,6 +50,20 @@ class DispatchTests(unittest.TestCase):
     def canonical(self, result):
         return json.loads(Path(result['canonical_result']).read_text(encoding='utf-8'))
 
+    def test_successful_buffered_grok_publishes_only_the_verified_answer(self):
+        self.args.worker = 'grok'
+        reply = {'text': 'Checked the café.', 'thought': 'private thoughts', 'debug': 'private detail'}
+        self.invoke.return_value = subprocess.CompletedProcess(['worker'], 0, json.dumps(reply), '')
+        self.invoke.return_value.progress = {'output_mode': 'buffered-json', 'event_count': 0}
+        result = self.run_task()
+        self.assertEqual(result['execution_status'], 'succeeded', result.get('error'))
+        self.assertEqual(Path(result['partial_response_path']).read_text(encoding='utf-8'), reply['text'])
+        progress = json.loads(Path(result['execution_progress_path']).read_text(encoding='utf-8'))
+        self.assertEqual(progress['state'], 'finished')
+        self.assertEqual(progress['retained_answer_chars'], len(reply['text']))
+        self.assertEqual(progress['event_count'], 0)
+        self.assertNotIn('private', json.dumps(progress))
+
     def test_no_memory_still_supplies_worker_guide_in_actual_request(self):
         import hashlib
         self.args.no_memory = True
@@ -67,6 +81,25 @@ class DispatchTests(unittest.TestCase):
         index = json.loads((self.store.root / result['job_id'] / 'record.json').read_text(encoding='utf-8'))
         self.assertNotIn('context', index['orchestration_context'])
         self.assertEqual(index['orchestration_context']['sha256'], context['sha256'])
+
+    def test_run_linked_worker_reports_due_checkpoint_without_yielding_the_lead(self):
+        from coordinator_handoff import Coordinator
+        from orchestration_lifecycle import start_run
+        packet = start_run(workspace=self.root, name='worker-milestone', objective='Synthetic check',
+                           project='test-run', lead='astra', no_memory=True, root=self.root)
+        self.args.run = Path(packet['run'])
+        self.args.project = 'test-run'
+        self.args.assignment_id = 'work'
+        self.args.no_memory = True
+        self.guard.check.side_effect = lambda worker, *args, **kwargs: (
+            {'allowed': True, 'windows': [{'remaining_pct': 5}]} if worker == 'codex'
+            else {'allowed': True, 'reservation_id': 'worker-only'})
+        before = Coordinator(self.args.run).read()
+        result = self.run_task()
+        self.assertEqual(result['execution_status'], 'succeeded')
+        self.assertEqual(result['lead_readiness']['status'], 'handoff_due')
+        self.assertIn('checkpoint', result['lead_readiness']['next_action'])
+        self.assertEqual(Coordinator(self.args.run).read(), before)
 
     def test_missing_operating_guide_holds_before_quota_or_provider(self):
         with patch.object(dispatcher, 'load_operating_context', side_effect=dispatcher.OperatingContextError('Guide missing')):
@@ -196,13 +229,51 @@ class DispatchTests(unittest.TestCase):
     def test_terminal_auth_failure_is_not_overridden_by_old_quota_retry(self):
         self.invoke.return_value.returncode = 1
         self.invoke.return_value.stdout = json.dumps({'type': 'result', 'is_error': True,
-                                                    'errors': ['Authentication failed']})
+                                                    'errors': ['Authentication failed'],
+                                                    'usage': {'input_tokens': 3}})
         self.invoke.return_value.stderr = 'Earlier retry: HTTP 429 rate limit exceeded'
         self.invoke.return_value.progress = {'terminal_received': True}
         result = self.run_task()
         self.assertEqual(result['execution_status'], 'failed')
         self.assertNotIn('failure_kind', result)
         self.guard.block.assert_not_called()
+        self.guard.finish.assert_called_once_with('reservation-test', 'failed', {
+            'usage': {'input_tokens': 3}, 'modelUsage': None,
+        })
+
+    def test_validated_success_survives_nonzero_cli_exit_and_reuses_without_replay(self):
+        self.args.project = 'cleanup'
+        self.args.assignment_id = 'validated-terminal-answer'
+        self.args.no_memory = True
+        self.invoke.return_value.returncode = 1
+        self.invoke.return_value.progress = {'terminal_received': True, 'state': 'finished'}
+        result = self.run_task()
+        self.assertEqual((result['status'], result['execution_status']), ('awaiting_review', 'succeeded'))
+        self.assertEqual(result['transport_exit_code'], 1)
+        self.assertEqual(self.canonical(result)['response'], self.payload['result'])
+        self.assertEqual(result['reservation_state'], 'finished_pending_fresh_quota')
+        repeated = self.run_task()
+        self.assertTrue(repeated['assignment_reused'])
+        self.assertEqual(repeated['job_id'], result['job_id'])
+        self.invoke.assert_called_once()
+        self.guard.finish.assert_called_once_with('reservation-test', 'succeeded', {
+            'usage': self.payload['usage'], 'modelUsage': self.payload['modelUsage'],
+        })
+
+    def test_confirmed_terminal_rejection_remains_failed_when_cooldown_write_times_out(self):
+        self.invoke.return_value.returncode = 1
+        self.invoke.return_value.stdout = json.dumps({'type': 'result', 'is_error': True,
+            'errors': ['quota_exhausted'], 'usage': {'input_tokens': 3}})
+        self.invoke.return_value.progress = {'terminal_received': True, 'state': 'failed'}
+        self.guard.block.side_effect = TimeoutError('quota state lock timed out')
+        result = self.run_task()
+        self.assertEqual((result['status'], result['execution_status']), ('failed', 'failed'))
+        self.assertEqual(result['failure_kind'], 'quota_exhausted')
+        self.assertIn({'step': 'quota_block', 'error': 'TimeoutError'}, result['cleanup_errors'])
+        self.assertEqual(result['reservation_state'], 'finished_pending_fresh_quota')
+        self.guard.finish.assert_called_once_with('reservation-test', 'failed', {
+            'usage': {'input_tokens': 3}, 'modelUsage': None,
+        })
 
     def test_launch_failure_finishes_reservation(self):
         self.invoke.side_effect = FileNotFoundError('worker disappeared')
@@ -300,14 +371,37 @@ class DispatchTests(unittest.TestCase):
     def test_verified_antigravity_uses_dedicated_parser_and_reviews_answer(self):
         self.args.worker = 'gemini'
         self.invoke.return_value.stdout = json.dumps({'response': 'Reviewed later', 'status': 'SUCCESS',
-            'model': 'gemini-3.8-flash-high', 'usage': {'input_tokens': 1, 'output_tokens': 2}})
+            'model': 'gemini-4-neon-xhigh', 'usage': {'input_tokens': 1, 'output_tokens': 2}})
         with patch.object(dispatcher, 'boundary_error', return_value=None), patch('antigravity_boundary.verify_prepared') as verify:
             result = self.run_task()
         self.assertEqual(result['status'], 'awaiting_review')
         self.assertEqual(self.invoke.call_args.kwargs['protocol'], 'antigravity')
-        self.assertEqual(self.invoke.call_args.kwargs['expected_model'], 'gemini-3.8-flash-high')
+        self.assertEqual(self.invoke.call_args.kwargs['expected_model'], 'gemini-4-neon-xhigh')
+        self.assertEqual(self.invoke.call_args.kwargs['timeout_seconds'], 1800)
         verify.assert_called_once()
         self.guard.finish.assert_called_once()
+
+    def test_old_batch_override_does_not_kill_quiet_gemini_turn(self):
+        self.args.worker = 'gemini'
+        self.args.timeout_seconds = 540
+        self.invoke.return_value.stdout = json.dumps(dict(response='Final', status='SUCCESS',
+            model='gemini-4-neon-xhigh', usage={'input_tokens': 1, 'output_tokens': 2}))
+        with patch.object(dispatcher, 'boundary_error', return_value=None), patch('antigravity_boundary.verify_prepared'):
+            result = self.run_task()
+        self.assertEqual(result['requested_timeout_seconds'], 540)
+        self.assertEqual(result['timeout_seconds'], 1800)
+        self.assertEqual(result['execution_timeout_policy'], 'inactivity')
+        self.assertIn('1800', result['timeout_advice'])
+        self.assertTrue(self.invoke.call_args.kwargs['idle_timeout'])
+        self.assertEqual(self.invoke.call_args.kwargs['timeout_seconds'], 1800)
+        self.invoke.assert_called_once()
+
+    def test_mismatched_provider_model_is_retained_but_cannot_be_reviewed_as_success(self):
+        self.invoke.return_value.stdout = json.dumps(dict(self.payload, model='claude-haiku-4-5'))
+        result = self.run_task()
+        self.assertEqual(result['execution_status'], 'failed')
+        self.assertEqual(result['failure_kind'], 'model_mismatch')
+        self.assertEqual(result['model_evidence']['reported'], 'claude-haiku-4-5')
 
     def test_antigravity_config_drift_after_reservation_never_starts_inference(self):
         self.args.worker = 'gemini'

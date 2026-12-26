@@ -42,6 +42,22 @@ class SystemMapTests(unittest.TestCase):
     def save(self):
         (self.assets / 'system-map-data.json').write_text(json.dumps(self.dataset), encoding='utf-8')
 
+    def test_maintained_map_covers_task_tools_and_current_lead_policy(self):
+        root = Path(system_map.__file__).resolve().parents[1]
+        data = json.loads((root / "app/assets/system-map-data.json").read_text(encoding="utf-8"))
+        system_map._validate(data)
+        nodes = {n["id"]: n for n in data["nodes"]}
+        self.assertTrue({"relay", "workshop", "packs", "plan_review", "docked", "goals"} <= nodes.keys())
+        self.assertIn("Claude", nodes["fable"]["label"])  # Stable ID for old layouts.
+        text = " ".join(n["label"] + " " + n["summary"] for n in nodes.values())
+        self.assertNotIn("Fable", text)
+        for count, field in (("components", "nodes"), ("connections", "edges"), ("walkthroughs", "journeys")):
+            self.assertEqual(data["counts"][count], len(data[field]))
+        shortcut = next(j for j in data["journeys"] if j["id"] == "shortcut")
+        self.assertEqual(shortcut["node_ids"][-2:], ["packs", "plan_review"])
+        self.assertNotIn("dispatch", shortcut["node_ids"])
+        self.assertIn("timeZone:'UTC'", system_map.render_map(root))
+
     def test_markup_in_all_data_stays_inside_inert_json_and_round_trips(self):
         dangerous = '</script><script src="https://example.invalid/steal.js">&\u2028\u2029'
         self.dataset['title'] = dangerous

@@ -28,7 +28,7 @@ const assert = require('node:assert/strict');
 const nodes = new Map();
 function $(id) { if (!nodes.has(id)) nodes.set(id, {disabled:false,open:false,textContent:'',replaceChildren(){}}); return nodes.get(id); }
 const state = {sequence:0, project:'alpha', projectInitialized:true, run:'exact-run', cursor:1, pending:0, services:[], snapshot:{memories:[]}, searchResults:null, view:'overview', polling:false};
-const document = {hidden:false, activeElement:null};
+const document = {hidden:false, activeElement:null, querySelector:()=>null};
 const window = {getSelection:()=>({isCollapsed:true})};
 const location = {hash:'#project=new-empty-project&run=exact-run'};
 const history = {replaceState(){}};
@@ -86,6 +86,21 @@ document.hidden=true;await poll();assert.equal(calls,0);
 document.hidden=false;document.activeElement={matches:()=>true};await poll();
 assert.equal(calls,2);assert.equal(state.cursor,1);assert.equal(state.pending,1);
 ''')
+
+    def test_expanded_details_and_busy_search_delay_updates_until_closed(self):
+        self.run_js(r"""
+api=async path=>path==='/api/status'?{projects:['alpha']}:
+ path.startsWith('/api/changes')?{head:2,changes:[{seq:2}]}:
+ path.startsWith('/api/snapshot')?{memories:['fresh']}: [];
+for (const active of ['#view details[open]', '.searchbar[aria-busy=true]']) {
+ document.querySelector=selector=>selector===active?{}:null;
+ await poll();assert.equal(state.pending,1);assert.equal(state.cursor,1);
+ assert.deepEqual(state.snapshot.memories,[]);
+}
+document.querySelector=()=>null;
+await poll();assert.equal(state.cursor,2);assert.equal(state.pending,0);
+assert.deepEqual(state.snapshot.memories,['fresh']);
+""")
 
     def test_poll_disconnection_is_visible_and_can_retry(self):
         self.run_js(r'''

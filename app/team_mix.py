@@ -8,13 +8,13 @@ import sys
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from model_tiers import FAMILY_WORKERS, TIERS, picker_options, validate_selection
 from paths import ROOT
+from worker_models import EXACT
 from task_store import timestamp, write_json
 from usage_guard import file_lock
 
 FAMILIES = ('OpenAI', 'Anthropic', 'xAI', 'Google')
-FAMILY_WORKERS = dict(zip(FAMILIES, ('codex', 'claude', 'grok', 'gemini')))
-TIERS = ('best', 'balanced', 'economy')
 PRESETS = {
     name: dict(zip(FAMILIES, values))
     for name, values in (
@@ -91,6 +91,20 @@ def default_mix():
     }
 
 
+def _worker_choice(family, value, *, check_route=False):
+    worker = FAMILY_WORKERS[family]
+    if value in TIERS:
+        return value
+    if not isinstance(value, str) or value not in EXACT[worker]:
+        raise ValueError(f'Invalid worker choice for {family}')
+    # Never make saved history unreadable just because a route is now paused.
+    if check_route:
+        ok, reason = validate_selection(worker, *EXACT[worker][value])
+        if not ok:
+            raise ValueError(reason)
+    return value
+
+
 def validate_mix(value):
     """Validate persisted data and return an independent, ordered copy."""
     _keys(value, _MIX_KEYS, 'Mix')
@@ -101,7 +115,7 @@ def validate_mix(value):
     )
     _keys(value['tiers'], FAMILIES, 'Tiers')
     tiers = {
-        family: _choice(value['tiers'][family], TIERS, 'tier')
+        family: _worker_choice(family, value['tiers'][family])
         for family in FAMILIES
     }
     preset = value['preset']
@@ -192,7 +206,8 @@ def apply_updates(mix, *, preset=None, shares=None, family=None, value=None,
             if canonical in seen:
                 raise ValueError('Duplicate tier family')
             seen.add(canonical)
-            result['tiers'][canonical] = tier
+            result['tiers'][canonical] = _worker_choice(
+                canonical, tier, check_route=source != 'startup' and tier != result['tiers'][canonical])
     result['source'] = source
     result['updated_at'] = timestamp()
     return validate_mix(result)
@@ -316,6 +331,13 @@ def retune_run(run_dir, **updates):
 
 
 def lead_family(run_dir):
+    from provider_policy import _LEAD_OWNERS
+    if run_dir is None:
+        from lead_selection import run_owner
+        try:
+            return _LEAD_OWNERS.get(run_owner())
+        except (OSError, ValueError):
+            return None
     try:
         coordinator = _read_json(Path(run_dir) / 'coordinator.json')
     except (FileNotFoundError, ValueError):
@@ -325,7 +347,7 @@ def lead_family(run_dir):
     owner = coordinator.get('owner')
     if not isinstance(owner, str):
         return None
-    return {'astra': 'OpenAI', 'sol': 'OpenAI', 'fable': 'Anthropic'}.get(owner)
+    return _LEAD_OWNERS.get(owner)
 
 
 def _tier_models():
@@ -342,12 +364,13 @@ def _description(mix, run_dir=None, history_count=0):
         'scope': 'global' if run_dir is None else 'run',
         'run_id': None if run_dir is None else Path(run_dir).name,
         'mix': validate_mix(mix),
-        'lead_family': None if run_dir is None else lead_family(run_dir),
+        'lead_family': lead_family(run_dir),
         'history_count': history_count,
         'families': list(FAMILIES),
         'presets': copy.deepcopy(PRESETS),
         'tiers': list(TIERS),
         'tier_models': _tier_models(),
+        'model_choices': picker_options(),
         'limits': {
             'min_share': MIN_SHARE, 'max_share': MAX_SHARE,
             'min_tolerance': MIN_TOLERANCE, 'max_tolerance': MAX_TOLERANCE,
@@ -457,7 +480,7 @@ def _parse_tiers(groups):
             canonical = family_name(name)
             if canonical in result:
                 raise ValueError('Duplicate tier family')
-            result[canonical] = _choice(tier.strip(), TIERS, 'tier')
+            result[canonical] = _worker_choice(canonical, tier.strip())
     return result
 
 

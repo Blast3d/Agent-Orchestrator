@@ -21,9 +21,10 @@ from lead_selection import CODEX_LEADS, LEADS, lead_for_owner
 from paths import ROOT
 from task_index import MAX_INDEX_BYTES
 from task_performance import number, seconds, snapshot as measured
-from task_progress_view import _read_progress
+from task_progress_view import _read_progress, stale_execution
 from team_balance import _read_object
 from usage_report import summaries
+from viewer_runs import ViewerRuns
 
 RUN = re.compile(r'[A-Za-z0-9][A-Za-z0-9_-]{0,159}')
 JOB = re.compile(r'[a-f0-9]{32}')
@@ -32,7 +33,7 @@ STATUS = {
     'accepted': 'done', 'completed': 'done', 'complete': 'done', 'done': 'done',
     'awaiting_review': 'review', 'review': 'review', 'pending_review': 'review',
     'recovery_required': 'blocked', 'held': 'blocked', 'blocked': 'blocked', 'uncertain': 'blocked',
-    'failed': 'failed', 'rejected': 'failed', 'cancelled': 'failed', 'failed-timeout': 'failed',
+    'failed': 'failed', 'rejected': 'rejected', 'cancelled': 'failed', 'failed-timeout': 'timeout',
     'running': 'working', 'in_progress': 'working', 'working': 'working', 'active': 'working',
     'preparing': 'queued', 'pending': 'queued', 'queued': 'queued', 'assigned': 'queued',
 }
@@ -79,46 +80,55 @@ def _folders(parent, pattern, limit, warnings):
         return []
 
 
-def _discover(roots, warnings):
+def _discover(roots, warnings, *, registered=(), preferred=None):
     found, duplicates = {}, set()
+    paths = list(registered)
     for root in dict.fromkeys(roots):
         try:
             parent = safe_path(root, root / '.orchestration')
         except BAD_DATA:
             continue
-        for path in _folders(parent, RUN, 500, warnings):
-            try:
-                manifest = _read_object(path / 'run.json', MIB)
-                state = _read_object(path / 'coordinator.json', MIB)
-                if manifest.get('run_id') != path.name or state.get('run_id') != path.name:
-                    continue
-                checkpoint = _obj(state.get('checkpoint'))
-                objective = _text(checkpoint.get('objective') or manifest.get('objective'), 1600)
-                status = _text(manifest.get('status')) or 'unknown'
-                updated = _time(state.get('checkpoint_at')) or _time(manifest.get('created_utc'))
-                group = _text(manifest.get('project_id'), 100) or path.name
-                def steps(key):
-                    return [_text(v, 400) for v in _items(checkpoint.get(key)) if _text(v)][:40]
-                info = dict(id=path.name, title=_text(manifest.get('display_name'), 160)
-                            or _text(objective.split('\n')[0], 160) or path.name,
-                            project=group, lead=LEADS[lead_for_owner(state['owner'])]['label'],
-                            status=status, updated=updated, objective=objective,
-                            completed=steps('completed'), next=steps('next_steps'))
-                if path.name in found:
-                    duplicates.add(path.name)
-                found[path.name] = (info, path, manifest, state)
-            except BAD_DATA:
-                # A directory can predate the coordinator or be in the process of creation.
+        paths.extend(_folders(parent, RUN, 500, warnings))
+    for path in dict.fromkeys(paths):
+        try:
+            manifest = _read_object(path / 'run.json', MIB)
+            state = _read_object(path / 'coordinator.json', MIB)
+            if manifest.get('run_id') != path.name or state.get('run_id') != path.name:
                 continue
+            checkpoint = _obj(state.get('checkpoint'))
+            objective = _text(checkpoint.get('objective') or manifest.get('objective'), 1600)
+            status = _text(manifest.get('status')) or 'unknown'
+            updated = max(_time(state.get('checkpoint_at')), _time(manifest.get('created_utc')),
+                          _time(manifest.get('completed_utc')))
+            group = _text(manifest.get('project_id'), 100) or path.name
+            def steps(key):
+                return [_text(v, 400) for v in _items(checkpoint.get(key)) if _text(v)][:40]
+            info = dict(id=path.name, title=_text(manifest.get('display_name'), 160)
+                        or _text(objective.split('\n')[0], 160) or path.name,
+                        project=group, lead=LEADS[lead_for_owner(state['owner'])]['label'],
+                        status=status, updated=updated, objective=objective,
+                        completed=steps('completed'), next=steps('next_steps'))
+            if path.name in found:
+                duplicates.add(path.name)
+            found[path.name] = (info, path, manifest, state)
+        except BAD_DATA:
+            # A directory can predate the coordinator or be in the process of creation.
+            continue
     for name in duplicates:
         del found[name]
     if duplicates:
         warnings.append('Ambiguous run IDs were excluded.')
+    now = datetime.now(timezone.utc).isoformat()
     def order(row):
         info, _, manifest, state = row
         active = (state.get('status') == 'active' and info['status'] not in ENDED
                   and not manifest.get('experiment_parent_run_id'))
-        return active, info['updated'], info['id']
+        # Prefer a recent run owned by the selected lead. A stale planning
+        # record must not pin the dashboard to that lead indefinitely.
+        age = seconds(info['updated'], now)
+        recent = age is not None and age <= 3600 and not manifest.get('experiment_parent_run_id')
+        preferred_now = recent and active and state['owner'] == preferred
+        return recent, active, preferred_now, info['updated'], info['id']
     return sorted(found.values(), key=order, reverse=True)
 
 
@@ -185,12 +195,31 @@ def _model(row):
     return ', '.join(name for name in names if name)[:240] or 'unknown'
 
 
+def _outcome(row):
+    """Do not conflate a review decision or a pre-start hold with a worker error."""
+    status = STATUS.get(row.get('status'), 'blocked')
+    execution = row.get('execution_status')
+    if execution == 'held':
+        return 'blocked'
+    if execution == 'uncertain' or status == 'blocked':
+        cause = _obj(row.get('execution_progress')).get('process_status')
+        if row.get('error') == 'idle_timeout' or cause == 'idle_timeout':
+            return 'timeout'
+        return 'blocked'
+    if execution == 'failed':
+        return 'failed'
+    if status == 'rejected' and not (execution == 'succeeded' and row.get('review_status') == 'rejected'
+                                      and _time(row.get('finalized_at'))):
+        return 'blocked'
+    return status
+
+
 def _history(row):
     perf = measured(row)
     supplied = perf['memories_supplied']
     if supplied is None and row.get('memory_lookup_requested') is False and not row.get('memory_context'):
         supplied = 0
-    status = STATUS.get(row.get('status'), 'blocked')
+    status = _outcome(row)
     final = row.get('execution_status') == 'succeeded' and row.get('finalized_at')
     review = row.get('review_status')
     accepted = (review == 'accepted' if final and review in ('accepted', 'rejected')
@@ -217,13 +246,28 @@ def _revision_depth(job, revisions):
 
 def _task(row, meta, root, now):
     job = row['job_id']
-    status = STATUS.get(row.get('status'), 'blocked')
+    status = _outcome(row)
     review = _obj(row.get('review'))
     updated = max(_time(row.get(k)) for k in ('created_at', 'started_at', 'ended_at', 'finalized_at'))
     updated = max(updated, _time(review.get('reviewed_at')))
     progress = _text(row.get('status'), 40).replace('_', ' ').capitalize()
     elapsed = measured(row)['execution_seconds']
     model = _model(row)
+    if status == 'rejected':
+        progress = 'Review did not accept the finished work.'
+    elif status == 'timeout':
+        limit = number(row.get('timeout_seconds'))
+        progress = 'No final reply before timeout.'
+        if limit and row.get('status') != 'failed-timeout':
+            duration = f'{limit / 60:g} min' if limit % 60 == 0 else f'{limit:g} s'
+            progress = f'No final reply after {duration} of inactivity.'
+        progress += ' Check before retrying.'
+    elif row.get('execution_status') == 'held' and not row.get('started_at'):
+        progress = 'This job is held and has not started.'
+    elif row.get('execution_status') == 'uncertain':
+        progress = 'Outcome unconfirmed. Check the original task before retrying.'
+    elif status == 'review':
+        progress = 'An answer is ready and waiting for review.'
     if status in ('working', 'queued'):
         workspaces = safe_path(root, root / 'runtime/workspaces')
         detail = _read_progress(job, workspaces, [])
@@ -235,6 +279,12 @@ def _task(row, meta, root, now):
             progress = _text(detail.get('state')).capitalize() or progress
             if number(detail.get('event_count')) is not None:
                 progress += f" · {detail['event_count']} events"
+        stale = stale_execution(row, detail, datetime.fromisoformat(now))
+        if stale:
+            status = 'stale'
+            elapsed, progress = stale
+        elif detail.get('terminal_received') is True:
+            progress = 'Final response reported. Waiting for the saved result.'
     return dict(id=job, title=_text(row.get('task')) or job, worker=_text(row.get('worker'), 50),
                 model=model, status=status, updated=updated, elapsed=elapsed, progress=progress,
                 dependencies=_dependencies(row, meta))
@@ -315,7 +365,7 @@ def _tasks(root, selected, warnings):
             skipped += 1
     if skipped:
         warnings.append(f'{skipped} task indexes could not be verified.')
-    rows.sort(key=lambda row: row['updated'], reverse=True)
+    rows.sort(key=lambda row: (row['status'] in ('working', 'queued'), row['updated']), reverse=True)
     history.sort(key=lambda row: row['created'], reverse=True)
     for row in history:
         row['revisions'] = _revision_depth(row['id'], revisions)
@@ -551,8 +601,13 @@ def snapshot(root=ROOT, *, home=None, voice_home=None, run=None, search='', patt
         roots.append(safe_path(home, home / 'openwhispr'))
     except BAD_DATA:
         warnings.append('Could not verify the OpenWhispr workspace.')
-    runs = _discover(roots, warnings)
-    data['runs'] = [{key: info[key] for key in ('id', 'title', 'project')} for info, *_ in runs]
+    try:
+        config = _read_object(safe_path(root, root / 'config/workers.json'), MIB)
+        preferred = LEADS[config['coordinator_handoff']['lead']]['owner']
+    except BAD_DATA:
+        preferred = None
+    runs = _discover(roots, warnings, registered=ViewerRuns(root, home).registered(), preferred=preferred)
+    data['runs'] = [{key: info[key] for key in ('id', 'title', 'project', 'lead')} for info, *_ in runs]
     try:
         data['usage'] = _usage(root)
     except BAD_DATA:

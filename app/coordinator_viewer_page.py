@@ -15,48 +15,67 @@ PAGE = r'''<!doctype html>
 
 __WORKSPACE_NAV_STYLE__.run-settings{margin:14px 0}.run-settings>summary{cursor:pointer;padding:10px 14px;color:var(--ws-text);font-weight:600}.run-settings>section{margin-top:8px}</style>
 <style nonce="__NONCE__">
-.lead-controls{display:flex;flex-direction:column;align-items:stretch;gap:10px}.lead-switch{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;min-width:min(430px,100%);margin:0;padding:4px;border:1px solid var(--line);border-radius:12px;background:var(--inset)}.lead-switch label{position:relative;cursor:pointer}.lead-switch input{position:absolute;inset:0;margin:0;opacity:0;cursor:pointer}.lead-switch span{display:block;padding:8px 14px;border-radius:9px;font-weight:650}.lead-switch small{display:block;font-weight:400;font-size:12px;color:var(--muted)}.lead-switch input:checked+span{background:var(--accent);color:var(--accent-ink)}.lead-switch input:checked+span small{color:var(--accent-ink)}.lead-switch input:focus-visible+span{outline:3px solid var(--accent);outline-offset:2px}.lead-switch input:disabled+span{opacity:.55;cursor:default}.lead-switch input:disabled{cursor:default}@media(max-width:500px){.lead-switch span{padding:8px 9px}}
+.lead-controls{display:flex;flex-direction:column;align-items:stretch;gap:10px}.lead-switch{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;min-width:min(430px,100%);margin:0;padding:4px;border:1px solid var(--line);border-radius:12px;background:var(--inset)}.lead-switch label{position:relative;cursor:pointer}.lead-switch input{position:absolute;inset:0;margin:0;opacity:0;cursor:pointer}.lead-switch span{display:block;padding:8px 14px;border-radius:9px;font-weight:650}.lead-switch small{display:block;font-weight:400;font-size:12px;color:var(--muted)}.lead-switch input:checked+span{background:var(--accent);color:var(--accent-ink)}.lead-switch input:checked+span small{color:var(--accent-ink)}.lead-switch input:focus-visible+span{outline:3px solid var(--accent);outline-offset:2px}.lead-switch input:disabled+span{opacity:.55;cursor:default}.lead-switch input:disabled{cursor:default}.lead-model{display:flex;align-items:center;gap:10px;font-weight:650}.lead-model[hidden]{display:none}.lead-model select{flex:1;min-width:0}@media(max-width:500px){.lead-switch span{padding:8px 9px}}
 .readiness-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}.readiness-list{list-style:none;margin:14px 0 0;padding:0;display:grid;gap:10px}.readiness-list .bot{border:1px solid var(--line);border-radius:11px;padding:11px 14px;background:var(--inset)}.readiness-list .bot.held{border-color:var(--bad-line)}.readiness-list .bot.quiet{border-style:dashed;color:var(--muted);font-size:13px}.bot-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}.bot-name{font-weight:650}.bot-why{margin-top:6px;font-size:13px;color:var(--muted)}.bot.held .bot-why{color:var(--text)}.pill{display:inline-block;font-size:12px;font-weight:700;padding:2px 9px;border-radius:20px;background:var(--chip);color:var(--muted)}.pill.ready{background:var(--good-bg);color:var(--good)}.pill.held{background:var(--bad-bg);color:var(--bad)}.age-chip{display:inline-block;font-size:12px;padding:2px 9px;border-radius:20px;background:var(--chip);color:var(--muted);white-space:nowrap}.age-chip.fresh{background:var(--good-bg);color:var(--good)}.age-chip.aging{background:var(--aging-bg);color:var(--aging)}.age-chip.stale{background:var(--warn-bg);color:var(--warn)}.monitor-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}.monitor-row label{font-weight:650}.switch{display:inline-flex;align-items:center;gap:9px;padding:6px 12px}.switch-track{position:relative;width:34px;height:19px;border-radius:12px;background:var(--line);transition:background .15s}.switch-thumb{position:absolute;top:2px;left:2px;width:15px;height:15px;border-radius:50%;background:var(--text);transition:left .15s}.switch[aria-checked=true] .switch-track{background:var(--accent)}.switch[aria-checked=true] .switch-thumb{left:17px;background:var(--accent-ink)}.monitor-row p{flex-basis:100%;margin:0}
 .workers{margin-bottom:18px;overflow:hidden}.worker-summary{padding:12px 22px;color:var(--muted);font-size:13px}.worker-table-wrap{overflow:auto}.worker-table{width:100%;border-collapse:collapse;font-size:13px}.worker-table th{text-align:left;color:var(--muted);font-weight:600}.worker-table th,.worker-table td{padding:12px 18px;border-top:1px solid var(--line);vertical-align:top}.worker-table small{display:block;color:var(--muted);max-width:290px;overflow-wrap:anywhere}.scope{margin-top:16px}.scope select{max-width:400px;padding:6px 10px}.worker-phase{color:var(--accent);font-weight:650}.worker-phase.waiting{color:var(--warn)}.worker-history{margin:0;padding:12px 22px;border-top:1px solid var(--line)}.worker-history summary{font-weight:600;color:var(--text)}.worker-history p{margin-top:10px}.worker-history li{margin:8px 0;overflow-wrap:anywhere}.worker-history .waiting{color:var(--warn)}
+.shell{padding-top:18px}.topline{margin:0 0 16px}.topline h1{font-size:clamp(24px,3vw,30px)}
+.shell>.panel{margin:0 0 14px}.shell>.run-overview{padding:18px 22px}
+.run-overview .session-grid{grid-template-columns:minmax(0,1fr) minmax(190px,26%);gap:16px}
+.run-overview .attach-area{padding-top:26px;max-width:none}
+.attach-area p:empty{display:none}#run-id{font-size:12px;overflow-wrap:anywhere}
+.run-overview .metrics{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:14px;margin:16px 0;padding:14px 0;border-block:1px solid var(--line)}
+.run-overview .metric{min-width:0;overflow-wrap:anywhere}.run-overview .label{margin:0 0 4px}
+.run-overview .metric strong{font-size:16px;line-height:1.4}#owner{color:var(--accent)}
+.run-actions,.run-links,.run-actions .scope{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.run-actions{justify-content:space-between}.run-actions .scope{margin:0;min-width:0;flex:1 1 320px}
+.run-actions .label{margin:0}.run-actions select{width:auto;min-width:0;max-width:100%}
+.run-links a{font-size:13px;color:var(--accent);font-weight:600;text-decoration:none;padding:7px 10px;border-radius:7px;background:var(--ws-nav-current)}
+.run-links a:hover{text-decoration:underline}.run-links a:focus-visible{outline-offset:2px}
+.shell>.run-readiness,.shell>.run-settings{padding:0;font-size:14px;overflow-wrap:anywhere}
+.shell>.run-readiness>summary,.shell>.run-settings>summary{padding:13px 20px;color:var(--text);font-weight:650}
+.run-readiness>summary span,.run-settings>summary span{color:var(--muted);font-size:13px;margin-left:12px;font-weight:400}
+.run-readiness>summary:hover,.run-settings>summary:hover{color:var(--accent)}
+.run-readiness>.readiness-head,.run-readiness>#readiness-list,.run-readiness>.monitor-row{margin:0 20px 12px}
+#readiness-list{grid-template-columns:repeat(auto-fit,minmax(min(245px,100%),1fr))}
+#readiness-list .quiet{grid-column:1/-1}
+.run-settings>section{margin:0;border:0;border-radius:0;border-top:1px solid var(--line);color:var(--text)}
+.run-settings>section:last-child{border-radius:0 0 15px 15px}
+.workers .worker-summary{padding-block:9px}.workers .history-top{padding-block:14px}
+.worker-table td:first-child{font-weight:650}.worker-table small{font-weight:400}
+.worker-table .worker-phase{text-transform:capitalize}.worker-table .worker-phase small{text-transform:none}
+.workers summary,.checkpoint summary{font-size:14px}
+#workers-title,#history-title,#operator-heading{scroll-margin-top:24px}
+@media(max-width:850px){
+ .shell{padding:12px 16px 28px}.run-overview .session-grid{grid-template-columns:1fr;gap:10px}
+ .run-overview .attach-area{padding-top:0}.run-overview .metrics{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .run-overview .attach-area button{width:100%}.run-links{gap:7px}
+ .worker-table thead{position:absolute;clip-path:inset(50%);height:1px;width:1px;overflow:hidden}
+ .worker-table tbody{display:grid}.worker-table tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:12px 16px;border-top:1px solid var(--line);gap:10px}
+ .worker-table td{padding:0;border:0;overflow-wrap:anywhere}.worker-table td small{font-size:12px}
+ .worker-table td:nth-child(n+3):before{display:block;color:var(--muted);font-size:12px}
+ .worker-table td:nth-child(3):before{content:'Elapsed'}.worker-table td:nth-child(4):before{content:'Last update'}
+ .worker-table td:nth-child(5):before{content:'Time limit'}.worker-table td:last-child{grid-column:1/-1}
+}
+@media(max-width:520px){
+ .shell>.run-overview{padding:14px}.run-overview .metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:12px 0}
+ .run-overview .metric strong{font-size:14px}.run-overview .metric .label{font-size:12px;margin-bottom:0}
+ .run-overview .scope{gap:6px}.run-actions select{width:100%}.run-links a{font-size:12px;padding:8px}
+ .run-readiness>summary span,.run-settings>summary span{display:block;margin:3px 0 0 16px}
+ .run-settings .lead-switch{grid-template-columns:repeat(2,minmax(0,1fr));min-width:0}
+ .run-settings .session-grid>*{min-width:0}
+}
+@media(forced-colors:active){.run-links a,.lead-switch input:checked+span{border:2px solid Highlight}}
 </style>
 </head>
 <body>
 <main class="shell">
   __WORKSPACE_NAV__
   <header class="topline">
-    <div><h1>Orchestration runs</h1><p class="muted spaced">Inspect the selected run, its workers and their conversation.</p></div>
+    <div><h1>Orchestration runs</h1></div>
     <div class="row"><span id="connection" class="smalltext muted"><span class="status-dot"></span>Connecting</span><button id="refresh" type="button" class="small" hidden>Retry now</button></div>
   </header>
   <div id="error" class="banner error" role="alert" hidden></div>
-  <section class="panel session" aria-labelledby="readiness-title">
-    <div class="readiness-head"><div><h2 id="readiness-title">Bot readiness</h2><p id="readiness-summary" class="muted smalltext spaced" role="status">Checking saved usage…</p></div><a id="readiness-usage" href="/usage">Open Usage for details</a></div>
-    <ul id="readiness-list" class="readiness-list" aria-label="Bots and whether they can start new work"></ul>
-    <div class="monitor-row">
-      <label id="monitor-label" for="monitor-toggle">Background usage checks:</label>
-      <button id="monitor-toggle" class="switch" type="button" role="switch" aria-checked="false" aria-labelledby="monitor-label monitor-state" aria-describedby="monitor-note" disabled><span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span><span id="monitor-state">Checking…</span></button>
-      <p id="monitor-note" class="muted smalltext" role="status">Checking whether background checks are on…</p>
-    </div>
-  </section>
-  <details class="run-settings" id="run-settings"><summary>Run settings</summary>
-  <section class="panel session" aria-labelledby="automatic-label">
-    <div class="session-grid">
-      <div><h2 id="automatic-label">Automatic orchestration</h2><p id="automatic-note" class="muted smalltext spaced" role="status">Checking automatic startup...</p></div>
-      <div><button id="automatic-toggle" class="switch" type="button" role="switch" aria-checked="false" aria-labelledby="automatic-label automatic-state" aria-describedby="automatic-note" disabled><span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span><span id="automatic-state">Checking...</span></button></div>
-    </div>
-  </section>
-  <section id="lead" class="panel session" aria-labelledby="lead-title">
-    <div class="session-grid">
-      <div><h2 id="lead-title">Lead for new runs</h2><p id="lead-help" class="muted smalltext spaced">Choose who coordinates new runs, then save. When the lead's usage runs low, the runner-up takes over. ASTRA and Sol share one Codex allowance.</p><p id="lead-note" class="muted smalltext spaced" role="status">Checking the lead switch...</p></div>
-      <div class="lead-controls"><fieldset class="lead-switch" aria-describedby="lead-help lead-note"><legend class="sr-only">Lead orchestrator</legend>
-        <label><input id="lead-claude" type="radio" name="lead" value="claude" disabled><span>Claude<small id="lead-claude-model">Opus 5.5</small></span></label>
-        <label><input id="lead-astra" type="radio" name="lead" value="astra" disabled><span>ASTRA<small id="lead-astra-model">GPT-6-Astra</small></span></label>
-        <label><input id="lead-sol" type="radio" name="lead" value="sol" disabled><span>Sol<small id="lead-sol-model">GPT-6-Sol</small></span></label>
-      </fieldset><button id="lead-save" type="button" class="primary" aria-describedby="lead-note" hidden disabled>Save lead switch</button></div>
-    </div>
-  </section>
-  __TEAM_MIX__
-  </details>
-  <section class="panel session" aria-label="Selected orchestrator">
+  <section class="panel session run-overview" aria-label="Selected orchestrator">
     <div class="session-grid">
       <div><label class="label" for="run">Project run</label><select id="run"><option value="">Loading runs…</option></select><p id="run-id" class="muted smalltext spaced"></p></div>
       <div class="attach-area"><button id="attach" type="button" class="primary" aria-describedby="attach-help attach-status" disabled>Connect to lead</button><p id="attach-help">Select a run to see how to reach its lead.</p><p id="attach-status" role="status"></p></div>
@@ -68,16 +87,60 @@ __WORKSPACE_NAV_STYLE__.run-settings{margin:14px 0}.run-settings>summary{cursor:
       <div class="metric"><span class="label">Lead last active</span><strong id="lead-active" class="smalltext">—</strong></div>
       <div class="metric"><span class="label">Status checked</span><strong id="observed" class="smalltext">—</strong></div>
     </div>
-    <div class="scope"><label class="label" for="memory-project">Shared memory project</label><select id="memory-project" disabled><option>No mapped project</option></select></div>
+    <div class="run-actions">
+      <div class="scope"><label class="label" for="memory-project">Shared memory project</label><select id="memory-project" disabled><option>No mapped project</option></select></div>
+      <div class="run-links">
+        <a href="#workers-title">Worker activity</a>
+        <a href="#history-title">Conversation</a>
+        <a href="#operator-heading">Run review <span id="review-total"></span></a>
+      </div>
+    </div>
     <div id="waiting" class="banner" role="status" hidden></div>
     <div id="provider-note" class="banner info" hidden></div>
   </section>
+  <details class="panel run-readiness">
+    <summary><strong>Bot readiness</strong> <span id="readiness-brief">Checking saved usage…</span></summary>
+    <div class="readiness-head"><div><p id="readiness-summary" class="muted smalltext spaced" role="status">Checking saved usage…</p></div><a id="readiness-usage" href="/usage">Open Usage for details</a></div>
+    <ul id="readiness-list" class="readiness-list" aria-label="Bots and whether they can start new work"></ul>
+    <div class="monitor-row">
+      <label id="monitor-label" for="monitor-toggle">Background usage checks:</label>
+      <button id="monitor-toggle" class="switch" type="button" role="switch" aria-checked="false" aria-labelledby="monitor-label monitor-state" aria-describedby="monitor-note" disabled><span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span><span id="monitor-state">Checking…</span></button>
+      <p id="monitor-note" class="muted smalltext" role="status">Checking whether background checks are on…</p>
+    </div>
+    <details id="cli-updates-panel" class="worker-history">
+      <summary id="cli-updates-summary">Worker CLI versions · checking…</summary>
+      <div class="row spaced"><button id="cli-updates-refresh" type="button" class="small">Recheck CLI versions</button><span id="cli-updates-checked" class="muted smalltext"></span></div>
+      <ul id="cli-updates-list" class="readiness-list" aria-label="Installed worker CLI versions"></ul>
+    </details>
+  </details>
+  <details class="panel run-settings" id="run-settings"><summary>Run settings <span class="muted">Automation, lead and team mix</span></summary>
+  <section class="panel session" aria-labelledby="automatic-label">
+    <div class="session-grid">
+      <div><h2 id="automatic-label">Automatic orchestration</h2><p id="automatic-note" class="muted smalltext spaced" role="status">Checking automatic startup...</p></div>
+      <div><button id="automatic-toggle" class="switch" type="button" role="switch" aria-checked="false" aria-labelledby="automatic-label automatic-state" aria-describedby="automatic-note" disabled><span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span><span id="automatic-state">Checking...</span></button></div>
+    </div>
+  </section>
+  <section id="lead" class="panel session" aria-labelledby="lead-title">
+    <div class="session-grid">
+      <div><h2 id="lead-title">Lead for new runs</h2><p id="lead-help" class="muted smalltext spaced">Choose who coordinates new runs, then save. When the lead's usage runs low, the runner-up takes over. ASTRA and Sol share one Codex allowance.</p><p id="lead-note" class="muted smalltext spaced" role="status">Checking the lead switch...</p></div>
+      <div class="lead-controls"><fieldset class="lead-switch" aria-describedby="lead-help lead-note"><legend class="sr-only">Lead orchestrator</legend>
+        <label><input id="lead-claude" type="radio" name="lead" value="claude" disabled><span>Claude<small id="lead-claude-model">Opus 5.5</small></span></label>
+        <label><input id="lead-astra" type="radio" name="lead" value="astra" disabled><span>ASTRA<small id="lead-astra-model">__ASTRA_MODEL__</small></span></label>
+        <label><input id="lead-sol" type="radio" name="lead" value="sol" disabled><span>Sol<small id="lead-sol-model">GPT-6.2-Sol</small></span></label>
+        <label><input id="lead-neon" type="radio" name="lead" value="neon" disabled><span>Neon<small id="lead-neon-model"></small></span></label>
+        <label><input id="lead-carbon" type="radio" name="lead" value="carbon" disabled><span>Carbon<small id="lead-carbon-model"></small></span></label>
+      </fieldset><label id="lead-claude-choice" class="lead-model" hidden><span>Claude model</span><select id="lead-claude-select" aria-describedby="lead-note" disabled></select></label><button id="lead-save" type="button" class="primary" aria-describedby="lead-note" hidden disabled>Save lead switch</button></div>
+    </div>
+  </section>
+  __TEAM_MIX__
+  </details>
   <section class="panel workers" aria-labelledby="workers-title">
     <div class="history-top"><div><h2 id="workers-title">Worker activity</h2><p class="muted smalltext">See where work is waiting and how long each step takes.</p></div><span id="worker-count" class="badge">Loading</span></div>
     <p id="worker-summary" class="worker-summary">Select a run to see its recorded tasks.</p>
-    <div id="worker-active-table" class="worker-table-wrap"><table class="worker-table"><thead><tr><th scope="col">Worker</th><th scope="col">Current step</th><th scope="col">Elapsed</th><th scope="col">Last update</th><th scope="col" class="worker-deadline">Deadline</th></tr></thead><tbody id="workers"></tbody></table></div>
-    <details id="completed-workers" class="worker-history" hidden><summary id="completed-workers-label">Completed workers</summary><div class="worker-table-wrap"><table class="worker-table"><thead><tr><th scope="col">Worker</th><th scope="col">Current step</th><th scope="col">Elapsed</th><th scope="col">Last update</th><th scope="col" class="worker-deadline">Deadline</th></tr></thead><tbody id="completed-worker-rows"></tbody></table></div></details>
+    <div id="worker-active-table" class="worker-table-wrap"><table class="worker-table"><thead><tr><th scope="col">Worker</th><th scope="col">Current step</th><th scope="col">Elapsed</th><th scope="col">Last update</th><th scope="col" class="worker-deadline">Time limit</th></tr></thead><tbody id="workers"></tbody></table></div>
+    <details id="completed-workers" class="worker-history" hidden><summary id="completed-workers-label">Completed workers</summary><div class="worker-table-wrap"><table class="worker-table"><thead><tr><th scope="col">Worker</th><th scope="col">Current step</th><th scope="col">Elapsed</th><th scope="col">Last update</th><th scope="col" class="worker-deadline">Time limit</th></tr></thead><tbody id="completed-worker-rows"></tbody></table></div></details>
     <details id="memory-captures" class="worker-history" hidden><summary id="memory-capture-label">Local memory saves</summary><p class="muted smalltext">Reviewed knowledge saved into the Brain. These records do not start a worker or call Jev.</p><ul id="memory-capture-list"></ul></details>
+    <details id="helper-teams" class="worker-history" hidden><summary id="helper-teams-label">Helper teams</summary><p class="muted smalltext">Large-assignment parent/child helper consultations recorded in this run.</p><ul id="helper-teams-list"></ul></details>
   </section>
   <div class="layout">
     <aside class="panel checkpoint" aria-label="Run checkpoint">
@@ -105,10 +168,14 @@ __WORKSPACE_NAV_STYLE__.run-settings{margin:14px 0}.run-settings>summary{cursor:
 (() => {
   const $ = id => document.getElementById(id);
   const token = document.querySelector('meta[name="viewer-token"]').content;
-  let selected = new URLSearchParams(window.location.search).get('run') || '', epoch = 0, detail = null, sessionKey = '', refreshing = false;
+  const viewParams = new URLSearchParams(window.location.search);
+  // The desktop host can be hidden while its native child is visible in VS Code.
+  const pauseViewer = () => document.hidden && !inMission;
+  const inMission = viewParams.get('panel') === 'controls';
+  let selected = viewParams.get('run') || '', epoch = 0, detail = null, sessionKey = '', refreshing = false;
   let messages = [], before = null, hasMore = false, olderBusy = false, attaching = false;
   let lastSuccess = 0, lastFailure = '', runsSignature = '', historyRevision = '', historyEpoch = 0, historyNotice = '';
-  let memoryProject = new URLSearchParams(window.location.search).get('project') || '';
+  let memoryProject = viewParams.get('project') || '';
   const seenText = value => typeof value === 'string' ? value : value == null ? '' : typeof value === 'object' ? JSON.stringify(value, null, 2) : String(value);
   const label = value => seenText(value).replace(/[_-]+/g, ' ').trim();
   function date(value) {
@@ -163,6 +230,9 @@ __WORKSPACE_NAV_STYLE__.run-settings{margin:14px 0}.run-settings>summary{cursor:
   function span(text, className) { const node = document.createElement('span'); node.className = className; node.textContent = text; return node; }
   let readinessBusy = false;
   function renderReadiness(data) {
+    $('readiness-brief').textContent=data?.available
+      ? [(data.counts?.ready||0)+' ready',(data.counts?.held||0)+' held',data.counts?.unknown?data.counts.unknown+' without a reading':''].filter(Boolean).join(' · ')
+      : 'No saved usage reading';
     if (!data || !data.available) { $('readiness-list').replaceChildren(); $('readiness-summary').textContent = data?.reason || 'Saved usage is unavailable.'; return; }
     const bots = Array.isArray(data.bots) ? data.bots : [], now = Date.now();
     const age = bot => { const at = date(bot.observed_at); return at ? Math.max(0, Math.floor((now - at.getTime()) / 1000)) : null; };
@@ -188,9 +258,34 @@ __WORKSPACE_NAV_STYLE__.run-settings{margin:14px 0}.run-settings>summary{cursor:
   async function loadReadiness() {
     if (readinessBusy) return; readinessBusy = true;
     try { renderReadiness(await api('/api/readiness')); }
-    catch (error) { $('readiness-summary').textContent = 'Bot readiness unavailable. ' + error.message; }
+    catch (error) { renderReadiness({available:false,reason:'Bot readiness unavailable. '+error.message}); }
     finally { readinessBusy = false; }
   }
+  let cliUpdatesBusy = false;
+  function renderCliUpdates(data) {
+    const clis = Object.entries(data?.clis || {});
+    const needsAttention = clis.filter(([, info]) => info.state !== 'current');
+    $('cli-updates-summary').textContent = 'Worker CLI versions · ' + (clis.length ? (needsAttention.length ? needsAttention.length + ' need attention (' + needsAttention.map(([k]) => k).join(', ') + ')' : 'all ' + clis.length + ' current') : 'unavailable');
+    $('cli-updates-checked').textContent = data?.checked_at ? 'Checked ' + ago(data.checked_at) + ' (zero model calls)' : '';
+    const fragment = document.createDocumentFragment();
+    for (const [name, info] of clis) {
+      const item = document.createElement('li'), head = document.createElement('div'), why = document.createElement('p');
+      const stateClass = info.state === 'current' ? 'ready' : ['updated', 'unverified'].includes(info.state) ? 'aging' : 'held';
+      item.className = 'bot' + (stateClass === 'held' ? ' held' : ''); head.className = 'bot-head'; why.className = 'bot-why';
+      head.append(span(name, 'bot-name'), span(info.state || 'unknown', 'pill ' + (stateClass === 'aging' ? '' : stateClass)), span('installed: ' + (info.version || 'none'), 'age-chip'));
+      if (info.verified_version && info.verified_version !== info.version) head.append(span('verified: ' + info.verified_version, 'age-chip aging'));
+      why.textContent = info.action || '';
+      item.append(head, why); fragment.append(item);
+    }
+    $('cli-updates-list').replaceChildren(fragment);
+  }
+  async function loadCliUpdates(force = false) {
+    if (cliUpdatesBusy) return; cliUpdatesBusy = true; $('cli-updates-refresh').disabled = true;
+    try { renderCliUpdates(await api('/api/cli-updates' + (force ? '?refresh=1' : ''))); }
+    catch (error) { $('cli-updates-summary').textContent = 'Worker CLI versions · unavailable'; $('cli-updates-checked').textContent = error.message; }
+    finally { cliUpdatesBusy = false; $('cli-updates-refresh').disabled = false; }
+  }
+  $('cli-updates-refresh').addEventListener('click', () => loadCliUpdates(true));
   async function loadMonitor() {
     if (monitorBusy || monitorReading) return;
     monitorReading = true;
@@ -237,10 +332,32 @@ __WORKSPACE_NAV_STYLE__.run-settings{margin:14px 0}.run-settings>summary{cursor:
     catch (error) { automaticState = null; $('automatic-note').textContent = error.message; }
     finally { automaticBusy = false; renderAutomatic(); }
   });
-  let leadState = null, leadStaged = null, leadBusy = false, leadError = '';
-  const LEAD_NAMES = {claude: 'Claude', astra: 'ASTRA', sol: 'Sol'};
+  let leadState = null, leadStaged = null, leadModelStaged = null, leadModelKey = '', leadBusy = false, leadError = '';
+  const LEAD_NAMES = {claude: 'Claude', astra: 'ASTRA', sol: 'Sol', neon: 'Neon', carbon: 'Carbon'};
   // Choosing only stages a lead; arrow keys pass over options, so nothing is saved until Save.
-  function leadRunnerUp(choice) { return choice === 'claude' ? (leadState?.codex_lead || 'astra') : 'claude'; }
+  function leadRunnerUp(choice) { return choice === 'claude' ? (leadState?.alternate_lead || leadState?.codex_lead || 'astra') : 'claude'; }
+  const claudeLead = () => (leadState?.options || []).find(option => option.id === 'claude');
+  // The Claude lead slot can run several models; null means keep the saved one.
+  function leadModelChange() { return leadStaged === 'claude' && leadModelStaged && leadModelStaged !== claudeLead()?.model ? leadModelStaged : null; }
+  function leadChanged() { return Boolean(leadState && leadStaged && (leadStaged !== leadState.lead || leadModelChange())); }
+  function renderLeadModels() {
+    const option = claudeLead(), models = option?.models || [];
+    $('lead-claude-choice').hidden = leadStaged !== 'claude' || !models.length;
+    if (!models.length) return;
+    const select = $('lead-claude-select'), key = JSON.stringify(models);
+    if (key !== leadModelKey) {
+      leadModelKey = key;
+      select.replaceChildren(...models.map(row => {
+        const node = document.createElement('option');
+        node.value = row.model; node.disabled = !row.available;
+        node.textContent = row.model_label + (row.available ? '' : ' (unavailable)');
+        return node;
+      }));
+    }
+    select.value = leadModelStaged || option.model || ''; select.disabled = leadBusy;
+    const staged = models.find(row => row.model === leadModelChange());
+    if (staged) $('lead-claude-model').textContent = staged.model_label;
+  }
   function renderLead() {
     const options = new Map((leadState?.options || []).map(option => [option.id, option]));
     for (const id of Object.keys(LEAD_NAMES)) {
@@ -249,15 +366,16 @@ __WORKSPACE_NAV_STYLE__.run-settings{margin:14px 0}.run-settings>summary{cursor:
       $('lead-' + id).disabled = leadBusy || !option || option.available === false;
       if (option) $('lead-' + id + '-model').textContent = option.model_label || 'unavailable';
     }
-    const changed = Boolean(leadState && leadStaged && leadStaged !== leadState.lead);
+    renderLeadModels();
+    const changed = leadChanged();
     $('lead-save').disabled = leadBusy || !changed;
     $('lead-save').hidden = !changed && !leadBusy;
     if (leadBusy) { $('lead-note').textContent = 'Saving the lead switch...'; return; }
     if (!leadState) return;
     const saved = options.get(leadState.lead);
-    $('crumb-lead-name').textContent = LEAD_NAMES[leadState.lead] + (leadState.lead === 'claude' && saved?.model_label && saved.model_label !== 'unavailable' ? ' · ' + saved.model_label : '');
+    $('crumb-lead-name').textContent = LEAD_NAMES[leadState.lead] + (['astra', 'claude', 'neon', 'carbon'].includes(leadState.lead) && saved?.model_label && saved.model_label !== 'unavailable' ? ' · ' + saved.model_label : '');
     const summary = changed
-      ? 'Save to start new runs with ' + LEAD_NAMES[leadStaged] + ' (runner-up at 5% usage: '
+      ? 'Save to start new runs with ' + LEAD_NAMES[leadStaged] + (leadModelChange() ? ' ' + $('lead-claude-model').textContent : '') + ' (runner-up at 5% usage: '
         + LEAD_NAMES[leadRunnerUp(leadStaged)] + '). Runs already underway keep their lead.'
       : 'New runs start with ' + LEAD_NAMES[leadState.lead] + '. Runner-up at 5% usage: '
         + LEAD_NAMES[leadState.runner_up] + '. Runs already underway keep their lead.';
@@ -269,40 +387,52 @@ __WORKSPACE_NAV_STYLE__.run-settings{margin:14px 0}.run-settings>summary{cursor:
     if (leadBusy) return;
     try {
       const state = await api('/api/lead');
-      const unsaved = leadState && leadStaged !== leadState.lead;
-      leadState = state; if (!unsaved) leadStaged = state.lead;
+      const unsaved = leadChanged();
+      leadState = state; if (!unsaved) { leadStaged = state.lead; leadModelStaged = null; }
       leadError = '';
     } catch (error) { if (!leadState) { $('lead-note').textContent = 'Lead switch unavailable. ' + error.message; return; } }
     renderLead();
   }
   async function saveLead() {
-    if (leadBusy || !leadState || !leadStaged || leadStaged === leadState.lead) return;
-    const choice = leadStaged;
+    if (leadBusy || !leadChanged()) return;
+    const choice = leadStaged, model = leadModelChange();
     leadBusy = true; renderLead();
-    try { leadState = await api('/api/lead', {lead: choice}); leadStaged = leadState.lead; leadError = ''; }
+    try {
+      leadState = await api('/api/lead', model ? {lead: choice, model} : {lead: choice}); leadStaged = leadState.lead; leadModelStaged = null; leadError = '';
+      if (typeof loadTeamMix === 'function') await loadTeamMix();
+    }
     catch (error) { leadError = error.message; }
     finally { leadBusy = false; renderLead(); }
   }
   for (const id of Object.keys(LEAD_NAMES)) $('lead-' + id).addEventListener('change', () => { leadStaged = id; leadError = ''; renderLead(); });
+  $('lead-claude-select').addEventListener('change', () => { leadModelStaged = $('lead-claude-select').value; leadError = ''; renderLead(); });
   $('lead-save').addEventListener('click', saveLead);
   function revealSettings() {
     if (!['#lead','#team-mix'].includes(location.hash)) return;
     $('run-settings').open = true;
     document.getElementById(location.hash.slice(1))?.scrollIntoView({block:'start'});
   }
-  window.addEventListener('hashchange', revealSettings);
-  revealSettings();
+  if (!inMission) {
+    window.addEventListener('hashchange', revealSettings);
+    revealSettings();
+  }
+  __MISSION_CONTROLS__
   function renderCrumb() {
     const scope = new URLSearchParams();
     if (memoryProject) scope.set('project', memoryProject);
     if (selected) scope.set('run', selected);
     for (const page of ['usage','tasks','contributions']) $('crumb-'+page).href='/'+page+(scope.size?'?'+scope:'');
     $('crumb-brain').href='/memory'+(scope.size?'#'+scope:'');
+    if (inMission) $('controls-memory').href = $('crumb-brain').href;
+    for (const page of ['skills','jev']) {
+      const link = $('crumb-'+page);
+      if (link) link.href='/'+page+(scope.size?'#'+scope:'');
+    }
   }
 
   function connection() {
-    const dot = document.createElement('span'); dot.className = 'status-dot' + (lastFailure ? ' offline' : document.hidden ? ' paused' : '');
-    $('connection').replaceChildren(dot, document.createTextNode(lastFailure ? 'Connection interrupted · retrying automatically' : document.hidden ? 'Refresh paused' : lastSuccess ? 'Auto-refresh on · every 5 seconds' : 'Connecting'));
+    const dot = document.createElement('span'); dot.className = 'status-dot' + (lastFailure ? ' offline' : pauseViewer() ? ' paused' : '');
+    $('connection').replaceChildren(dot, document.createTextNode(lastFailure ? 'Connection interrupted · retrying automatically' : pauseViewer() ? 'Refresh paused' : lastSuccess ? 'Auto-refresh on · every 5 seconds' : 'Connecting'));
     $('refresh').hidden = !lastFailure;
     if (detail) {
       $('observed').textContent = (detail.provider || {}).checked_at ? elapsed(detail.provider.checked_at) : 'Not checked yet'; $('observed').title = 'When this page last checked the provider: ' + time((detail.provider || {}).checked_at);
@@ -350,6 +480,7 @@ __WORKSPACE_NAV_STYLE__.run-settings{margin:14px 0}.run-settings>summary{cursor:
     $('memory-project').replaceChildren(...projects.map(project => { const option = document.createElement('option'); option.value = project; option.textContent = project; return option; }));
     $('memory-project').value = memoryProject; $('memory-project').disabled = !projects.length; renderCrumb();
     showActivity(data.activity);
+    showHelperTeams(data.helper_teams);
     $('owner').textContent = data.lead_label || label(data.owner) || 'Unassigned';
     $('run-status').textContent = label(data.run_status || data.status) || 'Unknown';
     $('provider-status').textContent = label(provider.status || provider.state) || 'Unknown';
@@ -374,6 +505,20 @@ __WORKSPACE_NAV_STYLE__.run-settings{margin:14px 0}.run-settings>summary{cursor:
     attachEnabled(); connection();
   }
   function duration(seconds) { const n = Number(seconds); if (seconds == null || seconds === '' || !Number.isFinite(n) || n < 0) return 'Not recorded'; return n < 60 ? Math.floor(n) + 's' : n < 3600 ? Math.floor(n / 60) + 'm ' + Math.floor(n % 60) + 's' : Math.floor(n / 3600) + 'h ' + Math.floor(n % 3600 / 60) + 'm'; }
+  function workerTimeLimit(task, native, terminal) {
+    const progress = task.progress || {};
+    if (progress.timeout_policy === 'inactivity') {
+      const limit = Number.isFinite(progress.timeout_seconds)
+        ? duration(progress.timeout_seconds) + ' inactivity limit' : 'Inactivity limit not recorded';
+      const note = Number.isFinite(progress.idle_for_s)
+        ? duration(progress.idle_for_s) + ' since activity when saved' : '';
+      return [limit, note];
+    }
+    const deadline = date(task.deadline_at);
+    if (deadline) return [time(task.deadline_at), !terminal && Date.now() > deadline.getTime()
+      ? 'Past fixed deadline. Awaiting a status update.' : 'Fixed deadline'];
+    return [native ? 'No enforced deadline' : 'Not recorded', ''];
+  }
   function showActivity(activity) {
     const tasks = Array.isArray(activity?.tasks) ? activity.tasks : [];
     $('worker-count').textContent = (activity?.truncated ? 'Showing ' : '') + tasks.length + (tasks.length === 1 ? ' task' : ' tasks') + (activity?.truncated ? ' · partial list' : '');
@@ -389,31 +534,33 @@ __WORKSPACE_NAV_STYLE__.run-settings{margin:14px 0}.run-settings>summary{cursor:
     }
     const fragment = document.createDocumentFragment(), completed = document.createDocumentFragment();
     const completedTasks = tasks.filter(task => ['accepted', 'completed'].includes(task.status));
-    const hasDeadline = tasks.some(task => date(task.deadline_at));
+    const hasTimeLimit = tasks.some(task => task.progress?.timeout_policy === 'inactivity' || date(task.deadline_at));
     for (const task of tasks) {
       const row = document.createElement('tr');
       const cell = (text, note) => { const td = document.createElement('td'); td.textContent = text; if (note) { const small = document.createElement('small'); small.textContent = note; td.append(small); } row.append(td); return td; };
       const native = String(task.job_id || '').startsWith('native:');
       cell(native ? label(String(task.job_id).slice(7)) : label(task.provider) || 'Worker', native ? task.activity_source === 'codex_local_metadata' ? 'Native agent · saved activity' : 'Native agent · checkpoint' : String(task.job_id || '').slice(0, 12));
-      const terminal = /accepted|rejected|failed|succeeded|completed|review|cancel|timeout|timed_out/.test(task.status || '');
+      const terminal = /accepted|rejected|failed|succeeded|completed|review|cancel|timeout|timed_out|held|recovery_required/.test(task.status || '');
       const progress = task.progress || {}, signals = [];
       if (task.reason) signals.push(task.reason);
       if (!terminal && progress.present && progress.state) signals.push('Provider: ' + label(progress.state));
+      if (progress.process_status === 'terminal_cleanup') {
+        signals.push('Final result received. Local cleanup attempted.');
+        if (progress.local_process_terminated === false) signals.push('Local process stop unconfirmed');
+      }
       if (Number(progress.retry_count) > 0) signals.push(progress.retry_count + ' retries');
       if (Number.isFinite(progress.first_answer_s)) signals.push('First answer after ' + duration(progress.first_answer_s));
       if (task.memory_status) signals.push('Memory capture: ' + label(task.memory_status));
       if (task.memory_use && !['not_recorded', 'lookup_missing'].includes(task.memory_use.stage)) signals.push(task.memory_use.label + (task.memory_use.memory_count ? ' (' + task.memory_use.memory_count + ')' : ''));
       if (task.memory_use?.feedback?.status === 'reviewed') signals.push('Usefulness review: ' + task.memory_use.feedback.rating);
-      const phase = cell(label(task.phase || task.status) || 'Unknown', signals.join(' · ') || (task.phase !== task.status ? label(task.status) : ''));
+      const phase = cell(label(task.phase || task.status) || 'Unknown', signals.join(' · ') || (task.phase && task.phase !== task.status ? label(task.status) : ''));
       phase.className = 'worker-phase' + (/wait|hold|quota|review/.test(task.phase || task.status || '') ? ' waiting' : '');
       const timings = Object.entries(task.phase_durations_ms || {}).filter(([, ms]) => Number.isFinite(ms)).map(([name, ms]) => label(name) + ' ' + duration(ms / 1000)).join(' · ');
       const timeNotes = [task.elapsed_label, timings];
       if (native && Number.isFinite(task.last_turn_duration_seconds)) timeNotes.push('Latest turn: ' + duration(task.last_turn_duration_seconds));
       cell(task.elapsed_seconds == null && native ? 'Timing unavailable' : duration(task.elapsed_seconds), timeNotes.filter(Boolean).join(' · '));
       cell(task.updated_at ? elapsed(task.updated_at) : native ? 'Activity unavailable' : 'Unknown', [task.updated_label, task.updated_at ? time(task.updated_at) : task.activity_error || 'No saved activity timestamp'].filter(Boolean).join(' · '));
-      const deadline = date(task.deadline_at);
-      const deadlineCell = cell(deadline ? time(task.deadline_at) : native ? 'No enforced deadline' : 'Not recorded', deadline && !terminal && Date.now() > deadline.getTime() ? 'Past recorded deadline; awaiting a status update' : '');
-      deadlineCell.className = 'worker-deadline';
+      cell(...workerTimeLimit(task, native, terminal)).className = 'worker-deadline';
       (['accepted', 'completed'].includes(task.status) ? completed : fragment).append(row);
     }
     $('workers').replaceChildren(fragment);
@@ -421,7 +568,7 @@ __WORKSPACE_NAV_STYLE__.run-settings{margin:14px 0}.run-settings>summary{cursor:
     $('worker-active-table').hidden = tasks.length === completedTasks.length;
     $('completed-workers').hidden = completedTasks.length === 0;
     $('completed-workers-label').textContent = 'Completed workers (' + completedTasks.length + ')';
-    document.querySelectorAll('.worker-deadline').forEach(cell => { cell.hidden = !hasDeadline; });
+    document.querySelectorAll('.worker-deadline').forEach(cell => { cell.hidden = !hasTimeLimit; });
     const captures = Array.isArray(activity?.captures) ? activity.captures : [];
     $('memory-captures').hidden = !captures.length;
     const captureProblems = captures.filter(c => ['error', 'writing'].includes(c.memory_status) || c.status !== 'accepted').length;
@@ -436,6 +583,26 @@ __WORKSPACE_NAV_STYLE__.run-settings{margin:14px 0}.run-settings>summary{cursor:
       saves.append(item);
     }
     $('memory-capture-list').replaceChildren(saves);
+  }
+  function showHelperTeams(teams) {
+    const items = Array.isArray(teams) ? teams : [];
+    $('helper-teams').hidden = !items.length;
+    $('helper-teams-label').textContent = 'Helper teams (' + items.length + ')';
+    const fragment = document.createDocumentFragment();
+    for (const team of items) {
+      const li = document.createElement('li');
+      const jobsText = (team.jobs || []).map(j => (j.stage || 'stage') + ': ' + (j.worker || '?') + (j.observed_model ? ' (' + j.observed_model + ')' : '')).join(', ');
+      const selection = Number.isInteger(team.selected_count) ? team.selected_count + ' selected by lead'
+        : team.children_count ? team.children_count + ' candidate children' : '';
+      const parts = [team.plan || 'plan', 'status: ' + label(team.status || 'unknown'), team.parent ? 'parent: ' + team.parent : '', selection, jobsText ? 'jobs: ' + jobsText : '', team.reason ? 'reason: ' + team.reason : ''].filter(Boolean);
+      li.textContent = parts.join(' · ');
+      if (team.response_preview) {
+        const preview = document.createElement('p'); preview.className = 'muted smalltext'; preview.textContent = team.response_preview;
+        li.append(preview);
+      }
+      fragment.append(li);
+    }
+    $('helper-teams-list').replaceChildren(fragment);
   }
   function renderMessages(initial, older, newCount) {
     const area = $('conversation'), height = area.scrollHeight, top = area.scrollTop;
@@ -535,12 +702,12 @@ __WORKSPACE_NAV_STYLE__.run-settings{margin:14px 0}.run-settings>summary{cursor:
     return groups;
   }
   async function refresh() {
-    if (refreshing || document.hidden) return;
+    if (refreshing || pauseViewer()) return;
     refreshing = true;
     const capturedEpoch = epoch;
     try {
       const data = await api('/api/runs');
-      if (capturedEpoch !== epoch || document.hidden) return;
+      if (capturedEpoch !== epoch || pauseViewer()) return;
       const runs = Array.isArray(data.runs) ? data.runs : [];
       const signature = JSON.stringify(runs.map(item => [item.id, runLabel(item), runGroup(item)]));
       if (signature !== runsSignature) {
@@ -552,26 +719,41 @@ __WORKSPACE_NAV_STYLE__.run-settings{margin:14px 0}.run-settings>summary{cursor:
       if (selected && !runs.some(item => item.id === selected)) {
         // A missing selected run never silently redirects an interactive action to another run.
         if (![...$('run').options].some(option => option.value === selected)) { const option = document.createElement('option'); option.value = selected; option.textContent = 'Unavailable · ' + selected; $('run').append(option); }
-        $('run').value = selected; detail = null; attachEnabled(); throw new Error('The selected run is no longer listed. Choose another run or retry.');
+        $('run').value = selected; detail = null; attachEnabled(); resetOperations();
+        if (inMission && !$('run').disabled) {
+          $('run').disabled = true;
+          resetHistory();
+          showActivity(null);
+          showHelperTeams(null);
+          renderTeamMix();
+        }
+        throw new Error('The selected run is no longer listed. Choose another run or retry.');
       }
-      if (!selected && runs.length) selected = (memoryProject ? runs.find(run => (run.memory_projects || []).includes(memoryProject)) : runs.find(run => runGroup(run) === 'current') || runs[0])?.id || '';
+      if (!inMission && !selected && runs.length) selected = (memoryProject ? runs.find(run => (run.memory_projects || []).includes(memoryProject)) : runs.find(run => runGroup(run) === 'current') || runs[0])?.id || '';
       $('run').value = selected;
       if (!selected) {
         detail = null; attachEnabled(); showActivity(null); $('history-empty').textContent = memoryProject ? 'No saved run is mapped to this memory project. Choose a run explicitly to view it.' : 'No orchestration runs have been recorded yet.';
+        if (inMission) $('history-empty').textContent = 'Choose a run in Mission Control to view its conversation.';
         $('history-badge').textContent = 'No runs'; lastSuccess = Date.now(); clearError(); return;
       }
       const runId = selected;
       const state = await api('/api/run?' + new URLSearchParams({run: runId}));
-      if (capturedEpoch !== epoch || runId !== selected || document.hidden) return;
+      if (capturedEpoch !== epoch || runId !== selected || pauseViewer()) return;
+      if (state.id !== runId) throw new Error('The viewer returned a different run. Retry to refresh.');
+      // Team mix can finish loading before the run picker.
+      if (inMission && $('run').disabled) {
+        $('run').disabled = false;
+        renderTeamMix();
+      }
       showDetail(state);
       await loadHistory(runId, capturedEpoch, sessionKey);
       if (capturedEpoch !== epoch || runId !== selected) return;
       lastSuccess = Date.now(); clearError();
     } catch (error) { if (capturedEpoch === epoch) showError(error); }
-    finally { refreshing = false; connection(); if (capturedEpoch !== epoch && !document.hidden) refresh(); }
+    finally { refreshing = false; connection(); if (capturedEpoch !== epoch && !pauseViewer()) refresh(); }
   }
   $('run').addEventListener('change', () => {
-    selected = $('run').value; epoch++; detail = null; sessionKey = ''; attachEnabled(); resetHistory();
+    selected = $('run').value; epoch++; detail = null; sessionKey = ''; attachEnabled(); resetHistory();resetOperations();
     const address = new URL(window.location.href); if (selected) address.searchParams.set('run', selected); else address.searchParams.delete('run');
     window.history.replaceState(null, '', address);
     $('attach-status').textContent = ''; $('waiting').hidden = true; $('provider-note').hidden = true;
@@ -580,6 +762,7 @@ __WORKSPACE_NAV_STYLE__.run-settings{margin:14px 0}.run-settings>summary{cursor:
     $('objective').textContent = 'Loading the selected run…'; $('checkpoint-time').textContent = '';
     for (const id of ['next-steps', 'completed', 'open-jobs']) $(id).replaceChildren();
     showActivity(null);
+    showHelperTeams(null);
     refresh();
   });
   $('memory-project').addEventListener('change', () => { memoryProject = $('memory-project').value; const address = new URL(location.href); address.searchParams.set('project', memoryProject); if (selected) address.searchParams.set('run', selected); history.replaceState(null, '', address); renderCrumb(); });
@@ -600,34 +783,40 @@ __WORKSPACE_NAV_STYLE__.run-settings{margin:14px 0}.run-settings>summary{cursor:
     const modern = Boolean(detail.provider?.interaction);
     const body = {run: selected, session: detail.session, generation: detail.generation, background_id: action.background_id};
     if (modern) { body.kind = action.kind; body.session_id = action.session_id; }
-    attaching = true; attachEnabled(); $('attach-status').textContent = action.kind === 'codex_conversation' ? 'Opening this Codex conversation…' : 'Opening this session’s interactive console…';
+    attaching = true; attachEnabled(); $('attach-status').textContent = action.kind === 'codex_conversation' ? 'Opening this Codex conversation…' : action.kind === 'antigravity_lead' ? 'Opening this Antigravity lead console…' : 'Opening this session’s interactive console…';
     try {
       const result = await api(modern ? '/api/interact' : '/api/attach', body);
       if (capturedEpoch !== epoch) return;
-      if (!result.ok || !['opened', 'already opened'].includes(result.status)) throw new Error(result.error || 'The conversation could not be opened. Refresh the session and retry.');
-      $('attach-status').textContent = action.kind === 'codex_conversation' ? 'Sent this conversation to VS Code. Continue messages and approvals in Codex.' : result.status === 'already opened' ? 'This console was just opened. Continue messages and approvals there.' : 'Console opened. Continue messages and approvals there.';
+      if (!result.ok || !['opened', 'already opened', 'submitted'].includes(result.status)) throw new Error(result.error || 'The conversation could not be opened. Refresh the session and retry.');
+      $('attach-status').textContent = action.kind === 'codex_conversation' ? 'Sent this conversation to VS Code. Continue messages and approvals in Codex.' : action.kind === 'antigravity_lead' ? 'Opened the Antigravity lead console for this run.' : result.status === 'already opened' ? 'This console was just opened. Continue messages and approvals there.' : 'Console opened. Continue messages and approvals there.';
       $('announcement').textContent = $('attach-status').textContent;
     } catch (error) { if (capturedEpoch === epoch) { $('attach-status').textContent = error.message; showError(error); } }
     finally { attaching = false; attachEnabled(); }
   });
-  document.addEventListener('visibilitychange', () => { connection(); if (!document.hidden) { loadAutomatic(); loadMonitor(); loadReadiness(); refresh(); } });
-  setInterval(() => { connection(); if (!document.hidden) { loadAutomatic(); loadMonitor(); refresh(); } }, 5000);
-  setInterval(() => { if (!document.hidden) loadReadiness(); }, 30000);
+  document.addEventListener('visibilitychange', () => { connection(); if (!pauseViewer()) { loadAutomatic(); loadMonitor(); loadReadiness(); refresh(); } });
+  setInterval(() => { connection(); if (!pauseViewer()) { loadAutomatic(); loadMonitor(); refresh(); } }, 5000);
+  setInterval(() => { if (!pauseViewer()) loadReadiness(); }, 30000);
   renderCrumb(); loadAutomatic(); loadMonitor(); loadReadiness(); loadLead(); refresh();
+  loadCliUpdates();
 })();
 </script>
 </body>
 </html>
 '''
 
-from workspace_navigation import STYLE, THEME, static_markup  # noqa: E402
+from lead_selection import LEADS  # noqa: E402
+from workspace_navigation import MENU_SCRIPT, STYLE, THEME, static_markup  # noqa: E402
 from run_operations_page import HTML as OPERATIONS_HTML, JS as OPERATIONS_JS, STYLE as OPERATIONS_STYLE  # noqa: E402
 from team_mix_page import HTML as TEAM_MIX_HTML, JS as TEAM_MIX_JS, STYLE as TEAM_MIX_STYLE  # noqa: E402
+from mission_controls import JS as CONTROLS_JS, STYLE as CONTROLS_STYLE  # noqa: E402
 
+PAGE = PAGE.replace('__ASTRA_MODEL__', LEADS['astra']['model_label'])
+PAGE = PAGE.replace('__MISSION_CONTROLS__', CONTROLS_JS)
 # The shared navigation; the server fills in the current lead for the chip.
-PAGE = PAGE.replace('__WORKSPACE_NAV__', static_markup('viewer', 'viewer', '__WORKSPACE_LEAD__')).replace('__WORKSPACE_NAV_STYLE__', THEME + STYLE + OPERATIONS_STYLE + TEAM_MIX_STYLE)
+PAGE = PAGE.replace('__WORKSPACE_NAV__', static_markup('viewer', 'viewer', '__WORKSPACE_LEAD__')).replace('__WORKSPACE_NAV_STYLE__', THEME + STYLE + OPERATIONS_STYLE + TEAM_MIX_STYLE + CONTROLS_STYLE)
 PAGE = PAGE.replace('  <footer>', OPERATIONS_HTML + '\n  <footer>', 1)
 PAGE = PAGE.replace('  renderCrumb(); loadAutomatic(); loadMonitor(); loadReadiness(); loadLead(); refresh();', OPERATIONS_JS + '\n  renderCrumb(); loadAutomatic(); loadMonitor(); loadReadiness(); loadLead(); refresh();', 1)
 # The team mix sits right after the lead switch it complements.
 PAGE = PAGE.replace('__TEAM_MIX__', TEAM_MIX_HTML)
 PAGE = PAGE.replace('  renderCrumb();', TEAM_MIX_JS + '\n  renderCrumb();', 1)
+PAGE = PAGE.replace('</script>', '\n' + MENU_SCRIPT + '\n</script>', 1)

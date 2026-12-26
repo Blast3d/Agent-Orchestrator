@@ -35,7 +35,7 @@ use examples of format only; skip them when a fresh approach is wanted.
 Prefer an executable test, deterministic comparison, observed behavior,
 independent review against stated criteria, then human judgment. Assign who runs
 each check. A worker without tools supplies evidence; its own "passed" is a claim.
-Never relax checks. Use verification-before-completion if available.
+Check the evidence against the requested outcome.
 
 ## Delegate and hand off
 

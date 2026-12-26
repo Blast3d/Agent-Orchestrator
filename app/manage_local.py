@@ -14,11 +14,11 @@ PROFILE = json.loads((CONFIG / 'ollama-profile.json').read_text(encoding='utf-8'
 BASE_URL = 'http://127.0.0.1:11434'
 
 
-def request(route, body=None, timeout=5):
+def request(route, body=None, timeout=5, *, read_response=json.load):
     payload = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(BASE_URL + '/api/' + route, data=payload, headers={'Content-Type': 'application/json'})
     with urllib.request.urlopen(req, timeout=timeout) as response:
-        return json.load(response)
+        return read_response(response)
 
 
 def child_environment():

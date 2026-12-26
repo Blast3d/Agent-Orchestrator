@@ -125,7 +125,7 @@ class AssignmentReceiptTests(unittest.TestCase):
         repeated, reused = self.claim(contract=contract)
         self.assertTrue(reused)
         self.assertEqual(repeated['job_id'], first['job_id'])
-        for changed in (dict(self.contract, memory_policy='disabled'),
+        for changed in (dict(self.contract, memory_policy='disabled'), dict(contract, memory_jev=True),
                         dict(contract, memory_query='New task label'),
                         dict(contract, memory_policy='explicit')):
             with self.subTest(contract=changed), self.assertRaises(receipts.AssignmentConflict):
@@ -133,7 +133,8 @@ class AssignmentReceiptTests(unittest.TestCase):
 
     def test_invalid_memory_policy_or_query_pair_stops_before_task_creation(self):
         for fields in ({'memory_policy': 'unknown'}, {'memory_policy': 'task_label'},
-                       {'memory_policy': 'explicit'},
+                       {'memory_policy': 'explicit'}, {'memory_jev': True},
+                       {'memory_jev': 'true', 'memory_query': 'Recovery'},
                        {'memory_policy': 'disabled', 'memory_query': 'Recovery'}):
             with self.subTest(fields=fields), self.assertRaises(ValueError):
                 self.claim(contract=dict(self.contract, **fields))

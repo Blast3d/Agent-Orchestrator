@@ -7,6 +7,7 @@ import queue
 import subprocess
 import threading
 import time
+import uuid
 
 import output_limits
 from output_limits import OutputLimitExceeded
@@ -18,6 +19,25 @@ from codex_progress import CodexProgress, CodexProtocolError
 from scoped_routes import ScopedToolViolation
 
 _PROTOCOL_ERRORS = (AntigravityProtocolError, CodexProtocolError, ScopedToolViolation)
+TERMINAL_EXIT_GRACE_SECONDS = 5
+
+
+def _claude_activity(event):
+    if not isinstance(event, dict):
+        return False
+    kind = event.get('type')
+    if kind == 'system':
+        return event.get('subtype') in ('init', 'api_retry')
+    if kind != 'stream_event':
+        return kind in ('assistant', 'user', 'tool_progress', 'result')
+    stream = event.get('event')
+    if not isinstance(stream, dict):
+        return False
+    delta = stream.get('delta')
+    if isinstance(delta, dict) and delta.get('type') == 'text_delta':
+        return bool(isinstance(delta.get('text'), str) and delta['text'].strip())
+    return isinstance(delta, dict) or stream.get('type') in (
+        'message_start', 'message_stop', 'content_block_start', 'content_block_stop')
 
 
 class WorkerInterrupted(Exception):
@@ -53,14 +73,31 @@ def _read_pipe_chunk(handle, size):
     return os.read(handle.fileno(), size)
 
 
+def persist_buffered_answer(work, progress, answer):
+    """Publish the validated final answer through the same preview files as streaming workers."""
+    preview = _clip_utf8(answer, output_limits.PARTIAL_PREVIEW_MAX)
+    snapshot = dict(progress, state='finished', terminal_received=True, answer_chars=len(preview),
+                    retained_answer_chars=len(preview), observed_answer_chars=len(answer),
+                    preview_truncated=preview != answer)
+    work = Path(work)
+    temp = work / ('partial-response.' + uuid.uuid4().hex + '.tmp')
+    try:
+        write_json(work / 'execution-progress.json', snapshot)
+        temp.write_bytes(preview.encode('utf-8'))
+        os.replace(temp, work / 'partial-response.txt')
+    finally:
+        temp.unlink(missing_ok=True)
+    return snapshot
+
+
 def invoke_cloud(command, stdin, work, env, *, timeout_seconds=None, protocol='claude', expected_model=None,
-                 parser=None, cwd=None):
-    """Read both pipes concurrently; progress never extends the hard deadline.
+                 parser=None, cwd=None, idle_timeout=False):
+    """Read both pipes concurrently and wait for the terminal turn result.
 
     Windows communicate() buffers stdout until EOF. Dedicated pipe readers
-    provide live events there as well. Thinking bodies are discarded in memory;
-    only safe counters and answer deltas are persisted before a terminal result.
-    Public previews may truncate; oversized terminals are never success.
+    provide live events there as well. Valid stdout events extend an inactivity
+    window; stderr diagnostics and malformed JSON do not. Fixed deadlines remain
+    available for validation probes. Thinking bodies are discarded in memory.
     """
     limit = timeout_for_task('small') if timeout_seconds is None else timeout_seconds
     if isinstance(limit, bool) or not isinstance(limit, (int, float)) or not 0 < limit <= 1800:
@@ -74,6 +111,8 @@ def invoke_cloud(command, stdin, work, env, *, timeout_seconds=None, protocol='c
     parser = parser or (AntigravityProgress(expected_model=expected_model) if protocol == 'antigravity' else
                         CodexProgress(expected_model=expected_model) if protocol == 'codex' else ClaudeProgress())
     started = time.monotonic()
+    last_activity_s = None
+    terminal_seen_s = None
     last_persist = 0.0
     output_chars = 0
     stdout_retained_chars = 0
@@ -92,19 +131,27 @@ def invoke_cloud(command, stdin, work, env, *, timeout_seconds=None, protocol='c
     stop = threading.Event()
 
     def remaining():
-        return limit - (time.monotonic() - started)
+        elapsed_s = time.monotonic() - started
+        if idle_timeout and terminal_seen_s is not None:
+            return terminal_seen_s + TERMINAL_EXIT_GRACE_SECONDS - elapsed_s
+        return (last_activity_s or 0.0) + limit - elapsed_s if idle_timeout else limit - elapsed_s
 
-    def persist(status, force=False):
+    def persist(status, force=False, **details):
         nonlocal last_persist
         now = time.monotonic()
         snapshot = dict(parser.snapshot(), elapsed_s=round(now - started, 3),
                         timeout_seconds=limit, process_status=status,
+                        timeout_policy='inactivity' if idle_timeout else 'wall-clock',
                         output_mode='stream-json' if stream else 'buffered-json',
                         stdout_chars=output_chars, stdout_retained_chars=stdout_retained_chars,
                         stderr_chars=stderr_observed_chars, stderr_retained_chars=stderr_retained_chars,
                         stderr_observed_bytes=stderr_observed_bytes,
                         stderr_retained_bytes=stderr_retained_bytes,
                         stderr_truncated=stderr_truncated)
+        if idle_timeout:
+            snapshot.update(last_activity_s=last_activity_s,
+                            idle_for_s=round(max(0, now - started - (last_activity_s or 0.0)), 3))
+        snapshot.update(details)
         if force or now - last_persist >= 2:
             write_json(work / 'execution-progress.json', snapshot)
             (work / 'partial-response.txt').write_bytes(parser.partial_response.encode('utf-8'))
@@ -131,7 +178,7 @@ def invoke_cloud(command, stdin, work, env, *, timeout_seconds=None, protocol='c
         (work / 'private-stderr.txt').write_bytes(payload.encode('utf-8'))
 
     def enqueue(item):
-        deadline_hit = remaining() <= 0 or stop.is_set()
+        deadline_hit = (not idle_timeout and remaining() <= 0) or stop.is_set()
         if deadline_hit:
             try:
                 events.put_nowait(item)
@@ -139,7 +186,7 @@ def invoke_cloud(command, stdin, work, env, *, timeout_seconds=None, protocol='c
             except queue.Full:
                 return False
         while not stop.is_set():
-            rem = remaining()
+            rem = 0.2 if idle_timeout else remaining()
             if rem <= 0:
                 try:
                     events.put_nowait(item)
@@ -224,6 +271,7 @@ def invoke_cloud(command, stdin, work, env, *, timeout_seconds=None, protocol='c
             raise OutputLimitExceeded('stderr')
 
     def handle_stream_line(line, elapsed):
+        nonlocal last_activity_s, terminal_seen_s
         if _utf8_bytes(line) > output_limits.EVENT_MAX:
             raise OutputLimitExceeded('stdout_line')
         if not line.strip():
@@ -238,11 +286,20 @@ def invoke_cloud(command, stdin, work, env, *, timeout_seconds=None, protocol='c
             if not isinstance(cwd, str) or Path(cwd).resolve() != work.resolve():
                 raise AntigravityProtocolError('antigravity_workspace_mismatch')
         parser.observe(parsed, elapsed)
+        if idle_timeout:
+            if protocol != 'claude' or _claude_activity(parsed):
+                observed = parser.snapshot().get('last_event_s')
+                if observed == elapsed:
+                    last_activity_s = observed
+            if terminal_seen_s is None and parser.terminal_result is not None:
+                terminal_seen_s = elapsed
 
     def feed_stdout(content, elapsed, cleanup=False):
-        nonlocal output_chars, stdout_retained_chars, stdout_retained_bytes, stdout_line
+        nonlocal output_chars, stdout_retained_chars, stdout_retained_bytes, stdout_line, last_activity_s
         output_chars += len(content)
         if not stream:
+            if idle_timeout and content.strip():
+                last_activity_s = elapsed
             if stdout_retained_bytes >= output_limits.BUFFERED_STDOUT_MAX:
                 if not cleanup:
                     raise OutputLimitExceeded('stdout')
@@ -293,11 +350,7 @@ def invoke_cloud(command, stdin, work, env, *, timeout_seconds=None, protocol='c
                 event_time = time.monotonic() - started
                 if event_time < 0:
                     event_time = 0.0
-                try:
-                    handle_stream_line(leftover, event_time)
-                except (OutputLimitExceeded, *_PROTOCOL_ERRORS):
-                    if not cleanup:
-                        raise
+                handle_stream_line(leftover, event_time)
         elif label == 'error':
             if not cleanup:
                 raise OSError('Worker pipe could not be read or written')
@@ -310,7 +363,14 @@ def invoke_cloud(command, stdin, work, env, *, timeout_seconds=None, protocol='c
             else:
                 add_stderr(content)
         elif label == 'stdout':
-            feed_stdout(content, elapsed, cleanup=cleanup)
+            feed_stdout(content, elapsed, cleanup=cleanup and not idle_timeout)
+
+    def completed_process(snapshot):
+        stdout = json.dumps(parser.terminal_result or {}) if stream else ''.join(stdout_parts)
+        completed = subprocess.CompletedProcess(command, process.returncode, stdout, stderr_text)
+        completed.process_pid = process.pid
+        completed.progress = snapshot
+        return completed
 
     try:
         for thread in threads:
@@ -322,6 +382,12 @@ def invoke_cloud(command, stdin, work, env, *, timeout_seconds=None, protocol='c
                 break
             rem = remaining()
             if rem <= 0:
+                if idle_timeout and terminal_seen_s is None:
+                    # Consume already-read progress before declaring a stall.
+                    for _ in range(events.qsize()):
+                        consume(events.get_nowait())
+                    if remaining() > 0:
+                        continue
                 raise subprocess.TimeoutExpired(command, limit)
             try:
                 consume(events.get(timeout=min(0.25, rem)))
@@ -331,12 +397,7 @@ def invoke_cloud(command, stdin, work, env, *, timeout_seconds=None, protocol='c
         write_stderr_file()
         if stream and parser.terminal_result is None and (process.returncode == 0 or protocol == 'antigravity'):
             raise WorkerInterrupted('missing_terminal_result', True, process.pid)
-        snapshot = persist('exited', True)
-        stdout = json.dumps(parser.terminal_result or {}) if stream else ''.join(stdout_parts)
-        completed = subprocess.CompletedProcess(command, process.returncode, stdout, stderr_text)
-        completed.process_pid = process.pid
-        completed.progress = snapshot
-        return completed
+        return completed_process(persist('exited', True))
     except (KeyboardInterrupt, Exception) as exc:
         stop.set()
         terminated = process.poll() is not None
@@ -350,6 +411,7 @@ def invoke_cloud(command, stdin, work, env, *, timeout_seconds=None, protocol='c
         with readers_lock:
             already_done = len(readers_finished) >= 3
         drain_until = time.monotonic() + (0.05 if already_done else 2)
+        invalid_terminal = False
         while time.monotonic() < drain_until:
             with readers_lock:
                 done = len(readers_finished) >= 3
@@ -361,19 +423,27 @@ def invoke_cloud(command, stdin, work, env, *, timeout_seconds=None, protocol='c
                 if done:
                     break
             except (OutputLimitExceeded, *_PROTOCOL_ERRORS):
-                pass
+                invalid_terminal = True
         cause = (exc.cause if isinstance(exc, (WorkerInterrupted, *_PROTOCOL_ERRORS)) else
-                 'timeout' if isinstance(exc, subprocess.TimeoutExpired) else
+                 ('idle_timeout' if idle_timeout else 'timeout') if isinstance(exc, subprocess.TimeoutExpired) else
                  'output_limit' if isinstance(exc, OutputLimitExceeded) else
                  'interrupted' if isinstance(exc, KeyboardInterrupt) else 'process_io_error')
         snapshot = dict(parser.snapshot(), process_status=cause, timeout_seconds=limit)
+        terminal_cleanup = (cause == 'idle_timeout' and parser.terminal_result is not None
+                            and not invalid_terminal)
         try:
             write_stderr_file()
-            snapshot = persist(cause, True)
+            if terminal_cleanup:
+                snapshot = persist('terminal_cleanup', True, local_process_terminated=terminated,
+                                   process_exit_code=process.returncode)
+            else:
+                snapshot = persist(cause, True)
         except OSError:
             snapshot['evidence_write_failed'] = True
         with readers_lock:
             snapshot['pipe_readers_stopped'] = len(readers_finished) == 3
+        if terminal_cleanup:
+            return completed_process(snapshot)
         raise WorkerInterrupted(cause, terminated, process.pid, snapshot) from exc
     finally:
         stop.set()

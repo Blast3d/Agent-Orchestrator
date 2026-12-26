@@ -229,15 +229,34 @@ def _run_context(root, run_id, project):
     return context
 
 
-def _prepare(root, project, workflow, payload, records):
+def _prepare(root, project, workflow, payload, records, *, screen_relations=False):
     value = dict(payload, memories=records)
     checks = {}
     if workflow in ('duplicates', 'relations'):
+        from brain_match_text import review_evidence
+        # Keep original snapshot proofs. Avoid asking the model to compare worker
+        # runtime statistics and the repeated storage footer of compact reviews.
+        value['memories'] = [dict(r,content=review_evidence(r['content']).strip() or r['content'],
+                                episode={}) if r['title'].startswith('Accepted review:') and
+                                'Compact review evidence;' in r['content'] else r for r in records]
         value['pairs'] = _pairs(payload, records, directed=workflow == 'relations')
-        value['allowed_relations'] = list(RELATIONS)
+        value['allowed_relations'] = {
+            'supports': 'The first supplies concrete evidence for the second claim.',
+            'solves': 'The first provides a fix for the specific failure in the second.',
+            'depends_on': 'The first needs the second as a prerequisite.',
+            'related_to': 'Both give complementary details of the same specific mechanism, beyond shared words.',
+            'contradicts': 'The claims cannot both hold in the same scope and time. Different versions alone do not conflict.',
+        }
         checks['pairs_preselected_locally'] = True
         checks['pairs'] = [list(pair) for pair in value['pairs']]
         checks['pairs_source'] = 'caller' if payload.get('pairs') is not None else 'local_anchor_shortlist'
+    if workflow == 'relations' and screen_relations:
+        # Distinguish "is this worth connecting?" from the harder directional
+        # question. A positive screen suggests only the broad association.
+        value['allowed_relations'] = {
+            'related_to': 'Reading one would help someone using the other. Both describe the same specific feature, evidence, incident or fix. A shared topic or review format alone is insufficient.'
+        }
+        checks['relation_screen'] = True
     if workflow in ('recover', 'stale'):
         current = _versions(payload.get('current_versions', {}), 'Current versions')
         versions = payload.get('memory_versions', {})
@@ -393,7 +412,7 @@ def _judgments(questions, answers, threshold):
     return judgments, suggestions
 
 
-def run_workflow(root, project_id, workflow, payload, *, user_id='local'):
+def run_workflow(root, project_id, workflow, payload, *, user_id='local', screen_relations=False):
     """Return a bounded source-bound receipt; no proposal is automatically applied."""
     if workflow not in _CATALOGUE:
         raise ValueError('Unknown Jev workflow.')
@@ -419,7 +438,7 @@ def run_workflow(root, project_id, workflow, payload, *, user_id='local'):
         root = Path(root).resolve()
         store = BrainStore(root) if payload['memory_ids'] else None
         records, snapshots = _snapshot(store, project, payload['memory_ids']) if store else ([], {})
-        prepared, checks = _prepare(root, project, workflow, payload, records)
+        prepared, checks = _prepare(root, project, workflow, payload, records, screen_relations=screen_relations)
         receipt['deterministic_checks'] = checks
         if workflow in ('duplicates', 'relations') and not prepared['pairs']:
             return dict(receipt, status='insufficient_evidence', reason='Select two reviewed records to compare.')
@@ -433,6 +452,8 @@ def run_workflow(root, project_id, workflow, payload, *, user_id='local'):
         # Explicit-ID workflows do not depend on unrelated project records.
         # Exact source proofs + request state bind every selected dependency;
         # source revalidation still runs before and after cache hits.
+        # A malformed response cannot be treated as an unsent request by a batch caller.
+        receipt['decision'] = {'provider_calls': None}
         decision = jev_openrouter.evaluate(root, project, workflow, state, questions,
             user_id='local', cache_context={'sources': snapshots})
         if not isinstance(decision, dict):

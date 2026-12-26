@@ -1,4 +1,135 @@
 SCRIPT = r'''
+const PROJECT_ACCENTS = [
+  '#2563eb', '#0d7f76', '#b85309', '#8246ec', '#d13256', '#1f8444',
+  '#b53b9a', '#0277a8', '#8f6e08', '#4f66db', '#bc5434', '#4e7c1c'
+];
+const graphCompare = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+const graphNumber = v => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+const graphProject = n => (n.project == null ? '' : String(n.project));
+
+function projectAccent(project) {
+  let h = 2166136261, s = String(project);
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+  return PROJECT_ACCENTS[(h >>> 0) % PROJECT_ACCENTS.length];
+}
+
+// Probe the remaining accents on a collision, using the full snapshot so that
+// switching filters never changes an existing project's color.
+function projectPalette(nodes, currentProject) {
+  const names = [...new Set(nodes.map(graphProject))].filter(name=>name!==currentProject).sort();
+  const used = new Set(), colors = new Map();
+  for (const name of [currentProject, ...names]) {
+    let index = PROJECT_ACCENTS.indexOf(projectAccent(name));
+    while (used.size < PROJECT_ACCENTS.length && used.has(index)) index = (index+1) % PROJECT_ACCENTS.length;
+    used.add(index);
+    colors.set(name,PROJECT_ACCENTS[index]);
+  }
+  return colors;
+}
+
+function groupProjects(nodes, edges, currentProject, colors, aspect=1) {
+  const list = nodes || [], positions = new Map();
+  if (!list.length) return { positions, groups: [] };
+  const STEP = 52, PAD = 34, TOP = 56, MIN_W = 172, GAP = 42;
+  const byProj = new Map(), nodeProj = new Map();
+  for (const n of list) {
+    const p = graphProject(n); nodeProj.set(n.id, p);
+    if (byProj.has(p)) byProj.get(p).push(n); else byProj.set(p, [n]);
+  }
+  let mainKey = currentProject != null && byProj.has(String(currentProject)) ? String(currentProject) : null;
+  if (mainKey === null) byProj.forEach((v, k) => {
+    if (mainKey === null || v.length > byProj.get(mainKey).length || (v.length === byProj.get(mainKey).length && k < mainKey)) mainKey = k;
+  });
+  const links = new Map();
+  for (const e of (edges || [])) {
+    if (!e || !nodeProj.has(e.a) || !nodeProj.has(e.b)) continue;
+    const pa = nodeProj.get(e.a), pb = nodeProj.get(e.b);
+    if (pa === mainKey && pb !== mainKey) links.set(pb, (links.get(pb) || 0) + 1);
+    else if (pb === mainKey && pa !== mainKey) links.set(pa, (links.get(pa) || 0) + 1);
+  }
+  let main = null, others = [];
+  byProj.forEach((items, project) => {
+    const count = items.length, cols = Math.ceil(Math.sqrt(count)), rows = Math.ceil(count / cols);
+    const g = { project, items, cols, rows, count, color: colors?.get(project) || projectAccent(project), links: links.get(project) || 0,
+      width: Math.max(MIN_W, (cols - 1) * STEP + PAD * 2), height: TOP + (rows - 1) * STEP + PAD, x: 0, y: 0 };
+    if (project === mainKey) main = g; else others.push(g);
+  });
+  others.sort((a, b) => (b.links - a.links) || (b.count - a.count) || graphCompare(a.project, b.project));
+  main.x = -main.width / 2; main.y = -main.height / 2;
+  let minX = main.x, maxX = main.x + main.width, minY = main.y, maxY = main.y + main.height;
+  // Add shelves along the shortest side relative to the canvas. This stacks
+  // small imports above and below the main cluster on a phone.
+  for (let idx = 0, step = 0; idx < others.length; step++) {
+    let side = 'R', best = maxX / aspect;
+    if (-minX / aspect < best) { side = 'L'; best = -minX / aspect; }
+    if (maxY < best) { side = 'B'; best = maxY; }
+    if (-minY < best) side = 'T';
+    const vert = side === 'R' || side === 'L', span = vert ? maxY - minY : maxX - minX;
+    const limit = Math.max(1, Math.ceil((others.length - idx) / (4 - (step % 4)))), strip = [];
+    let used = 0, thick = 0;
+    while (idx < others.length && strip.length < limit) {
+      const g = others[idx], len = vert ? g.height : g.width;
+      if (strip.length && used + GAP + len > span) break;
+      used = strip.length ? used + GAP + len : len;
+      thick = Math.max(thick, vert ? g.width : g.height);
+      strip.push(g); idx++;
+    }
+    const start = (vert ? minY + maxY : minX + maxX) / 2 - used / 2;
+    for (let i = 0, pos = start; i < strip.length; i++) {
+      const g = strip[i];
+      g.x = side === 'R' ? maxX + GAP : side === 'L' ? minX - GAP - g.width : pos;
+      g.y = side === 'B' ? maxY + GAP : side === 'T' ? minY - GAP - g.height : pos;
+      pos += (vert ? g.height : g.width) + GAP;
+    }
+    if (side === 'R') maxX += GAP + thick; else if (side === 'L') minX -= GAP + thick;
+    else if (side === 'B') maxY += GAP + thick; else minY -= GAP + thick;
+    if (vert) { minY = Math.min(minY, start); maxY = Math.max(maxY, start + used); }
+    else { minX = Math.min(minX, start); maxX = Math.max(maxX, start + used); }
+  }
+  const groups = [main].concat(others).map(g => {
+    const ys = g.items.slice().sort((a, b) => graphCompare(graphNumber(a.y), graphNumber(b.y)) || graphCompare(graphNumber(a.x), graphNumber(b.x)) || graphCompare(a.id, b.id));
+    for (let r = 0; r < g.rows; r++) {
+      const row = ys.slice(r * g.cols, (r + 1) * g.cols).sort((a, b) => graphCompare(graphNumber(a.x), graphNumber(b.x)) || graphCompare(graphNumber(a.y), graphNumber(b.y)) || graphCompare(a.id, b.id));
+      const x0 = g.x + (g.width - (row.length - 1) * STEP) / 2, py = g.y + TOP + r * STEP;
+      for (let c = 0; c < row.length; c++) positions.set(row[c].id, { x: x0 + c * STEP, y: py });
+    }
+    return { project: g.project, x: g.x, y: g.y, width: g.width, height: g.height, color: g.color, count: g.count };
+  });
+  return { positions, groups };
+}
+
+function filterConnections(nodes, edges, mode) {
+  const list = nodes || [], byId = new Map(list.map(n => [n.id, n])), valid = [], linked = new Set();
+  for (const e of (edges || [])) if (e && e.a!==e.b && byId.has(e.a) && byId.has(e.b)) { valid.push(e); linked.add(e.a); linked.add(e.b); }
+  if (mode === 'isolated') return { nodes: list.filter(n => !linked.has(n.id)), edges: [] };
+  if (mode === 'linked') return { nodes: list.filter(n => linked.has(n.id)), edges: valid };
+  if (mode === 'cross') {
+    const ce = [], ci = new Set();
+    for (const e of valid) if (graphProject(byId.get(e.a)) !== graphProject(byId.get(e.b))) { ce.push(e); ci.add(e.a); ci.add(e.b); }
+    return { nodes: list.filter(n => ci.has(n.id)), edges: ce };
+  }
+  return { nodes: list.slice(), edges: valid };
+}
+
+// Only the approved graph snapshot enters this function. A reference belongs to
+// this project, but its original project identifies its color and cluster.
+function graphProjection(data, mode) {
+  const allNodes = data.nodes.filter(node=>node?.id && (!node.status || node.status==='active'))
+    .map(node=>({...node,project:node.reference?.project_id || data.project_id}));
+  const edges = data.relations.filter(row=>row && (!row.status || row.status==='active') && row.source_id!==row.target_id)
+    .map(row=>({a:row.source_id,b:row.target_id,row}));
+  const counts = {}, projects = new Map();
+  let shown;
+  for(const key of ['all','linked','isolated','cross']) {
+    const result=filterConnections(allNodes,edges,key);
+    counts[key]=result.nodes.length;
+    if(key===mode)shown=result;
+  }
+  for(const node of shown.nodes)projects.set(node.project,(projects.get(node.project)||0)+1);
+  const colors=projectPalette(allNodes,data.project_id);
+  return {project_id:data.project_id,allNodes,nodes:shown.nodes,relations:shown.edges.map(item=>item.row),counts,projects,colors};
+}
+
 function createBrainGraph(data, onSelect, options) {
   options = options || {};
   // Canvas colors come from the shared theme tokens, re-read on every draw so the
@@ -15,6 +146,7 @@ function createBrainGraph(data, onSelect, options) {
                   episode: token("--ws-kind-episode", "#79dfc5"), procedure: token("--ws-kind-procedure", "#c6a0ed")};
   }
   readTheme();
+  var currentProject = String(data.project_id || options.projectId || '');
   var nodesIn = (data && data.nodes) || [];
   var relsIn = (data && data.relations) || [];
   var nodes = [];
@@ -31,6 +163,7 @@ function createBrainGraph(data, onSelect, options) {
       title: n.title == null ? "" : String(n.title),
       kind: n.kind == null ? "fact" : String(n.kind),
       reference: n.reference || null,
+      project: n.reference?.project_id || currentProject,
       x: 0, y: 0, x2: 0, y2: 0, x3: 0, y3: 0, z3: 0, depth: 1
     });
   }
@@ -44,7 +177,7 @@ function createBrainGraph(data, onSelect, options) {
     var a = idToIdx[String(r.source_id)];
     var b = idToIdx[String(r.target_id)];
     if (a == null || b == null || a === b) continue;
-    edges.push({a: a, b: b, rel: r.relation == null ? "" : String(r.relation)});
+    edges.push({a: a, b: b, cross:nodes[a].project!==nodes[b].project, rel: r.relation == null ? "" : String(r.relation)});
     adj[a].push(b);
     adj[b].push(a);
   }
@@ -98,6 +231,31 @@ function createBrainGraph(data, onSelect, options) {
     nd.x2 = N === 1 ? 0 : 1.1 * radius * Math.cos(angle) + GAP * 0.18 * ((seed & 65535) / 65535 - 0.5);
     nd.y2 = N === 1 ? 0 : 0.9 * radius * Math.sin(angle) + GAP * 0.18 * ((seed >>> 16) / 65535 - 0.5);
   }
+  var clusters = [], groupAspect = 0, groupInputs, groupEdges, priorPositions;
+  function reflowGroups(aspect) {
+    if(!options.grouped || !N || groupAspect===aspect)return;
+    if(!groupInputs){
+      groupInputs=nodes.map(node=>({id:node.id,project:node.project,x:node.x2,y:node.y2}));
+      groupEdges=edges.map(edge=>({a:nodes[edge.a].id,b:nodes[edge.b].id}));
+    }
+    const colors=data.colors||projectPalette(nodes,currentProject);
+    const layout=groupProjects(groupInputs,groupEdges,currentProject,colors,aspect);
+    clusters=layout.groups;
+    for(const node of nodes){
+      const point=layout.positions.get(node.id), old=priorPositions?.get(node.id);
+      if(!point)continue;
+      // Preserve manual drag offsets when moving between compact and wide panels.
+      node.x2=point.x+(old?node.x2-old.x:0);
+      node.y2=point.y+(old?node.y2-old.y:0);
+      node.projectColor=colors.get(node.project);
+    }
+    priorPositions=layout.positions;
+    groupAspect=aspect;
+    root.dataset.graphGroups=String(clusters.length);
+    root.dataset.graphOrientation=aspect<1?'portrait':'landscape';
+    projectNodes();
+    if(!mode3D)fitMode=true;
+  }
   var sphereRadius = Math.max(GAP * 2, GAP * Math.sqrt(N) / 2);
   for (i = 0; i < N; i++) {
     nd = nodes[layoutOrder[i]];
@@ -134,6 +292,9 @@ function createBrainGraph(data, onSelect, options) {
   root.style.cssText = "display:flex;flex-direction:column;gap:8px;width:100%;max-width:100%;min-width:0;color:var(--ws-text);font:13px/1.4 var(--ws-font,system-ui,sans-serif);box-sizing:border-box;";
   root.dataset.graphNodeCount = String(N);
   root.dataset.graphEdgeCount = String(E);
+  root.dataset.graphCrossCount = String(edges.filter(edge=>edge.cross).length);
+  root.dataset.graphFilter = options.mode || 'all';
+  root.dataset.graphGroups = String(clusters.length);
   root.dataset.graphLayout = 'cloud';
   var help = document.createElement("p");
   help.textContent = "Pan the background, drag a node to rearrange, wheel or +/− to zoom toward the cursor, Fit map to see all. Click or Enter opens a memory. Search finds titles.";
@@ -160,11 +321,15 @@ function createBrainGraph(data, onSelect, options) {
   toolbar.appendChild(btn3D); toolbar.appendChild(btnIn); toolbar.appendChild(btnOut); toolbar.appendChild(btnFit); toolbar.appendChild(btnReset); toolbar.appendChild(btnOpen);
   var searchWrap = document.createElement("div");
   searchWrap.style.cssText = "display:flex;flex-direction:column;gap:4px;min-width:0;width:100%;";
+  toolbar.className='brain-canvas-toolbar';
+  searchWrap.className='brain-canvas-search';
   var sl = document.createElement("label");
   sl.textContent = "Find a memory in map";
   sl.style.cssText = "font-weight:600;";
   var sinput = document.createElement("input");
   sinput.type = "search";
+  sinput.placeholder = "Find a memory by title…";
+  btnIn.textContent = "+"; btnOut.textContent = "−";
   sinput.setAttribute("aria-label", "Find a memory in map");
   sinput.style.cssText = "width:100%;max-width:100%;box-sizing:border-box;background:var(--ws-surface);color:var(--ws-text);border:1px solid var(--ws-line-strong);border-radius:6px;padding:6px 8px;font:inherit;";
   sl.htmlFor = "brain-graph-find";
@@ -185,10 +350,15 @@ function createBrainGraph(data, onSelect, options) {
   canvas.style.cssText = "width:100%;height:min(70vh,560px);min-height:240px;max-width:100%;display:block;background:var(--ws-graph-bg);border:1px solid var(--ws-line);border-radius:8px;touch-action:none;cursor:grab;box-sizing:border-box;";
   var selectionLabel=document.createElement('p');
   selectionLabel.setAttribute('role','status');selectionLabel.setAttribute('aria-live','polite');selectionLabel.style.cssText='margin:0;overflow-wrap:anywhere;';
-  root.appendChild(help); root.appendChild(toolbar); root.appendChild(searchWrap); root.appendChild(canvas);root.appendChild(selectionLabel);
+  help.style.fontSize='12px';help.style.color='var(--ws-muted)';help.style.opacity='1';
+  var guidance=document.createElement('details'),summary=document.createElement('summary');
+  guidance.className='brain-canvas-help';
+  summary.textContent='Map controls and shortcuts';
+  guidance.append(summary,help);
+  root.append(searchWrap,toolbar,canvas,selectionLabel,guidance);
 
   // A separate handle keeps connection gestures distinct from moving nodes.
-  var canConnect = typeof options.onCreateRelation === 'function';
+  var canConnect = !options.preview && typeof options.onCreateRelation === 'function';
   var canvasWrap = document.createElement('div');
   canvasWrap.style.cssText = 'position:relative;min-width:0;';
   root.insertBefore(canvasWrap, canvas); canvasWrap.appendChild(canvas);
@@ -228,13 +398,13 @@ function createBrainGraph(data, onSelect, options) {
   var linkStatus = document.createElement('p'); linkStatus.style.cssText = 'margin:0;overflow-wrap:anywhere;'; linkStatus.setAttribute('role', 'status'); linkStatus.setAttribute('aria-live', 'polite'); root.insertBefore(linkStatus, selectionLabel);
   var linkSource = -1, wireSource = -1, wireX = 0, wireY = 0, wireMoved = false;
   var targetNodes = [], targetTotal = 0, targetLoad = null, targetEpoch = 0, writeRequest = null, saving = false;
-  var currentProject = String(data.project_id || options.projectId || '');
   var projects = Array.from(new Set([currentProject].concat(options.projects || []))).filter(Boolean).sort();
   projects.forEach(function(project) { var option = document.createElement('option'); option.value = project; option.textContent = project; linkProject.appendChild(option); });
   linkProject.value = currentProject;
   function connectionMessage(message, error) { if (destroyed) return; linkStatus.textContent = message; linkStatus.style.color = error ? 'var(--ws-bad)' : 'var(--ws-accent)'; }
   function connectionBusy(value) {
     saving = value;
+    options.onBusy?.(value);
     [linkProject, linkSearch, linkTarget, linkRelation, linkActor, linkNote, linkSave].forEach(function(input) { input.disabled = value; });
     // An in-flight write may already have committed; cancellation cannot undo it.
     linkCancel.disabled = value;
@@ -276,7 +446,7 @@ function createBrainGraph(data, onSelect, options) {
         if (destroyed || epoch !== targetEpoch || project !== linkProject.value) return;
         if (!reply || reply.project_id !== project || !Array.isArray(reply.nodes)) throw new Error('The target response does not match the selected project.');
         targetNodes = reply.nodes; targetTotal = Number(reply.total_nodes) || targetNodes.length;
-      } else { targetNodes = nodes; targetTotal = nodes.length; }
+      } else { targetNodes = options.connectionTargets || nodes; targetTotal = targetNodes.length; }
       if (destroyed || epoch !== targetEpoch) return;
       renderTargets(wanted); linkSave.disabled = false;
     } catch (error) {
@@ -299,16 +469,18 @@ function createBrainGraph(data, onSelect, options) {
       var origin = nodes[source];
       nodes.push({id:String(reference.id),title:String(reference.title || 'Linked project memory'),kind:String(reference.kind || 'fact'),reference:reference.reference || (reference.source?.type === 'memory_reference' ? {project_id:reference.source.project_id,memory_id:reference.source.memory_id} : null),
         x:0,y:0,x2:origin.x2+GAP,y2:origin.y2+GAP,x3:origin.x3+GAP,y3:origin.y3,z3:origin.z3,depth:1});
+      nodes[target].project=nodes[target].reference?.project_id || currentProject;
       adj.push([]); neigh.push([]); projectNodes();
     }
     if (source == null || target == null) return;
     if (!edges.some(function(edge) { return edge.a === source && edge.b === target && edge.rel === relation; })) {
-      edges.push({a:source,b:target,rel:relation}); E++;
+      edges.push({a:source,b:target,cross:nodes[source].project!==nodes[target].project,rel:relation}); E++;
       adj[source].push(target); adj[target].push(source);
       if (!neigh[source].includes(target)) neigh[source].push(target);
       if (!neigh[target].includes(source)) neigh[target].push(source);
     }
-    root.dataset.graphNodeCount = String(N); root.dataset.graphEdgeCount = String(E); requestDraw();
+    root.dataset.graphNodeCount = String(N); root.dataset.graphEdgeCount = String(E);
+    root.dataset.graphCrossCount = String(edges.filter(edge=>edge.cross).length);requestDraw();
   }
   linkSave.addEventListener('click', async function() {
     if (saving || linkSource < 0 || destroyed) return;
@@ -328,6 +500,8 @@ function createBrainGraph(data, onSelect, options) {
       addSavedConnection(sourceId, foreign ? result.reference.id : targetId, relation, foreign ? result.reference : null);
       connectionEditor.hidden = true; linkSource = -1;
       connectionMessage(foreign ? 'Memory reused and connected. The original evidence stays linked; recall rechecks it.' : 'Connection saved.');
+      const added=foreign?nodes[idToIdx[result.reference.id]]:null;
+      queueMicrotask(()=>{if(!destroyed)options.onSaved?.(sourceId,added?.id||targetId,relation,added);});
     } catch (error) {
       if (!destroyed && error.name !== 'AbortError') connectionMessage('Connection not confirmed: ' + error.message, true);
     } finally { if (!destroyed) { writeRequest = null; connectionBusy(false); requestDraw(); } }
@@ -396,6 +570,10 @@ function createBrainGraph(data, onSelect, options) {
     if (!N) {scale=1;tx=cssW/2;ty=cssH/2;return;}
     var minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
     for(var idx=0;idx<N;idx++){var node=nodes[idx];minX=Math.min(minX,node.x);minY=Math.min(minY,node.y);maxX=Math.max(maxX,node.x);maxY=Math.max(maxY,node.y);}
+    if(!mode3D)for(const box of clusters) {
+      minX=Math.min(minX,box.x);minY=Math.min(minY,box.y);
+      maxX=Math.max(maxX,box.x+box.width);maxY=Math.max(maxY,box.y+box.height);
+    }
     // Keep the full globe in frame at every rotation, including its perspective.
     if(mode3D && N>1){minX=minY=-sphereRadius*1.1;maxX=maxY=sphereRadius*1.1;}
     worldW=Math.max(GAP,maxX-minX+GAP);worldH=Math.max(GAP,maxY-minY+GAP);
@@ -439,6 +617,24 @@ function createBrainGraph(data, onSelect, options) {
     ctx.translate(tx, ty);
     ctx.scale(scale, scale);
     var r = nodeR() / scale;
+    if (!mode3D) for (const box of clusters) {
+      ctx.save();
+      ctx.strokeStyle=ctx.fillStyle=box.color;
+      ctx.globalAlpha=.09;
+      ctx.beginPath();
+      ctx.roundRect(box.x,box.y,box.width,box.height,Math.min(14/scale,box.width/4,box.height/4));
+      ctx.fill();
+      ctx.lineWidth=1/scale;ctx.globalAlpha=.55;ctx.stroke();
+      const room=box.width*scale-16;
+      if(room>42 && box.height*scale>46) {
+        ctx.globalAlpha=1;ctx.fillStyle=FG;
+        ctx.font='600 '+(12/scale)+'px system-ui,sans-serif';ctx.textBaseline='top';
+        let text=box.project;
+        while(text.length>1&&ctx.measureText(text+'…').width>room/scale)text=text.slice(0,-1);
+        ctx.fillText(text+(text===box.project?'':'…'),box.x+8/scale,box.y+6/scale);
+      }
+      ctx.restore();
+    }
     var selN = selected >= 0 ? neigh[selected] : null;
     var selSet = null;
     if (selN && selN.length) {
@@ -451,7 +647,7 @@ function createBrainGraph(data, onSelect, options) {
     for (i = 0; i < E; i++) {
       e = edges[i];
       var hi = selected >= 0 && (e.a === selected || e.b === selected);
-      if (hi) continue;
+      if (hi || e.cross) continue;
       ctx.moveTo(nodes[e.a].x, nodes[e.a].y);
       ctx.lineTo(nodes[e.b].x, nodes[e.b].y);
     }
@@ -462,23 +658,39 @@ function createBrainGraph(data, onSelect, options) {
       ctx.beginPath();
       for (i = 0; i < E; i++) {
         e = edges[i];
-        if (e.a === selected || e.b === selected) {
+        if (!e.cross && (e.a === selected || e.b === selected)) {
           ctx.moveTo(nodes[e.a].x, nodes[e.a].y);
           ctx.lineTo(nodes[e.b].x, nodes[e.b].y);
         }
       }
       ctx.stroke();
     }
+    // Only reviewed references use the dashed line, even on the 3D globe.
+    ctx.save();
+    ctx.strokeStyle=getComputedStyle(document.documentElement).getPropertyValue('--ws-violet').trim() || '#9359cb';
+    ctx.setLineDash([6/scale,4/scale]);
+    for(const focus of [false,true]) {
+      ctx.globalAlpha=focus?1:.58;ctx.lineWidth=(focus?2:1.2)/scale;
+      ctx.beginPath();
+      for(const edge of edges) {
+        if(!edge.cross || ((edge.a===selected || edge.b===selected)!==focus))continue;
+        ctx.moveTo(nodes[edge.a].x,nodes[edge.a].y);
+        ctx.lineTo(nodes[edge.b].x,nodes[edge.b].y);
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
     var visible=[];
     for(var vi=0;vi<N;vi++){var vp=worldToScreen(nodes[vi].x,nodes[vi].y);if(vp.x>=0&&vp.y>=0&&vp.x<=cssW&&vp.y<=cssH)visible.push(vi);}
-    var showAllLabels=scale>=2.6&&visible.length<=100;
-    var labelMin = 2.6;
+    var groupedLabels=options.grouped&&!mode3D;
+    var showAllLabels=scale>=2.6&&visible.length<=100 ||
+      groupedLabels&&scale>=1.25&&visible.length<=16;
     for (var drawIdx = 0; drawIdx < N; drawIdx++) {
       i = drawOrder[drawIdx]; n = nodes[i];
       var renderedRadius = r * (mode3D ? 0.65 + n.depth * 0.55 : 1);
       ctx.beginPath();
       ctx.arc(n.x, n.y, renderedRadius, 0, Math.PI * 2);
-      ctx.fillStyle = colorOf(n.kind);
+      ctx.fillStyle = n.projectColor||colorOf(n.kind);
       if (selected === i) ctx.globalAlpha = 1;
       else if (hover === i) ctx.globalAlpha = 0.95;
       else if (selSet && selSet[i]) ctx.globalAlpha = 0.9;
@@ -495,18 +707,58 @@ function createBrainGraph(data, onSelect, options) {
     ctx.fillStyle = FG;
     ctx.font = Math.max(11 / scale, 0.9) + "px system-ui,sans-serif";
     ctx.textBaseline = "top";
+    // Place a few readable names on sparse maps without hiding nearby nodes.
+    const labels=[];
     function drawLabel(idx, always) {
       if (idx < 0) return;
       n = nodes[idx];
-      var fs = Math.max(11 / scale, 0.85);
-      if (!always && scale < labelMin) return;
+      var fs = Math.max((groupedLabels?12:11) / scale, 0.85);
       ctx.font = fs + "px system-ui,sans-serif";
       ctx.fillStyle = FG;
       var t = n.title || n.id;
       if (t.length > 48) t = t.slice(0, 47) + "…";
-      ctx.fillText(t, n.x + r + 3 / scale, n.y - fs * 0.4);
+      if(groupedLabels) {
+        let width=(cssW-16)/scale;
+        if(!always)for(const other of visible) {
+          if(other===idx||Math.abs(nodes[other].y-n.y)>fs*1.4)continue;
+          width=Math.min(width,Math.abs(nodes[other].x-n.x)-6/scale);
+        }
+        if(width<2*fs)return;
+        if(ctx.measureText(t).width>width) {
+          while(t.length>1&&ctx.measureText(t+'…').width>width)t=t.slice(0,-1);
+          t+='…';
+        }
+        const half=ctx.measureText(t).width/2+4/scale;
+        const x=Math.max(half-tx/scale,Math.min(n.x,(cssW-tx)/scale-half));
+        ctx.save();
+        ctx.textAlign='center';ctx.strokeStyle=BG;ctx.lineWidth=3/scale;ctx.lineJoin='round';
+        ctx.strokeText(t,x,n.y+r+4/scale);
+        ctx.fillText(t,x,n.y+r+4/scale);
+        ctx.restore();
+      }else {
+        const padding=4/scale, left=(6-tx)/scale, right=(cssW-6-tx)/scale;
+        const width=Math.min((always?280:145)/scale, right-left);
+        if(width<=fs*2)return;
+        if(ctx.measureText(t).width>width){
+          while(t.length>1 && ctx.measureText(t+'…').width>width)t=t.slice(0,-1);
+          t+='…';
+        }
+        const w=ctx.measureText(t).width,y=n.y-fs*.5;
+        let x=n.x+r+padding;
+        if(x+w>right)x=n.x-r-padding-w;
+        x=Math.max(left,Math.min(right-w,x));
+        if(!always && (labels.some(box=>Math.abs(y-box.y)<fs*1.35&&x<box.r+padding&&x+w+padding>box.l) ||
+            visible.some(j=>j!==idx&&Math.abs(nodes[j].y-n.y)<fs+r&&nodes[j].x>x-r&&nodes[j].x<x+w+r)))return;
+        labels.push({l:x,r:x+w,y});
+        ctx.save();ctx.strokeStyle=BG;ctx.lineJoin='round';ctx.lineWidth=3/scale;
+        ctx.strokeText(t,x,y);ctx.fillText(t,x,y);ctx.restore();
+      }
     }
-    if (showAllLabels) {
+    if (!groupedLabels && !mode3D && (showAllLabels || visible.length<=36)) {
+      drawLabel(hover,true);
+      if(selected!==hover)drawLabel(selected,true);
+      for(const idx of visible)if(idx!==selected&&idx!==hover)drawLabel(idx,false);
+    } else if (showAllLabels) {
       for (i = 0; i < visible.length; i++) drawLabel(visible[i], false);
     } else {
       drawLabel(hover, true);
@@ -531,8 +783,10 @@ function createBrainGraph(data, onSelect, options) {
     canvas.dataset.drawnNodeCount = String(N);
     canvas.dataset.visibleNodeCount=String(visible.length);canvas.dataset.graphScale=String(scale);
     canvas.dataset.graphMode=mode3D?'3d':'2d';canvas.dataset.cameraYaw=String(yaw);canvas.dataset.cameraPitch=String(pitch);
-    var active=hover>=0?hover:selected;var label=active>=0?nodes[active].title:'No memories in this project.';
-    if(active>=0&&nodes[active].reference?.project_id)label+=' ? Linked from '+nodes[active].reference.project_id;
+    var active=hover>=0?hover:selected;
+    var label=active>=0?nodes[active].title:'No memories in this project.';
+    if(active<0&&options.mode&&options.mode!=='all')label='No matches in this map. Choose All to see every loaded memory.';
+    if(active>=0&&nodes[active].reference?.project_id)label+=' · Linked from '+nodes[active].reference.project_id;
     if(selectionLabel.textContent!==label)selectionLabel.textContent=label;
     btnOpen.disabled=selected<0;
   }
@@ -543,6 +797,7 @@ function createBrainGraph(data, onSelect, options) {
     var oldW=cssW,oldH=cssH;
     cssW = Math.max(1, rect.width);
     cssH = Math.max(1, rect.height);
+    if(rect.width>1)reflowGroups(cssW/cssH < 0.9 ? 0.5 : cssW/cssH > 1.3 ? 2.25 : 1);
     dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
     if(rect.width>1 && (!fitted||fitMode)){fit();fitted=true;}else if(fitted){tx+=(cssW-oldW)/2;ty+=(cssH-oldH)/2;}
     requestDraw();
@@ -698,6 +953,7 @@ function createBrainGraph(data, onSelect, options) {
     pageInfo.textContent = total ? ("Matches " + (start + 1) + "–" + end + " of " + total) : (sinput.value ? "No matches" : "Type to search");
     prevPg.disabled = matchPage <= 0 || !total;
     nextPg.disabled = end >= total;
+    pageRow.hidden = !sinput.value;
   }
   btnIn.addEventListener("click", function() { zoomAt(cssW / 2, cssH / 2, 1.2); requestDraw(); });
   btnOut.addEventListener("click", function() { zoomAt(cssW / 2, cssH / 2, 1 / 1.2); requestDraw(); });
@@ -705,7 +961,7 @@ function createBrainGraph(data, onSelect, options) {
   function updateModeUI() {
     btn3D.setAttribute('aria-pressed',String(mode3D));
     btn3D.style.background=mode3D?'var(--ws-nav-current)':'var(--ws-surface-2)';btnReset.hidden=!mode3D;
-    root.dataset.graphLayout=mode3D?'sphere':'cloud';
+    root.dataset.graphLayout=mode3D?'sphere':options.grouped?'projects':'cloud';
     help.textContent=mode3D
       ? 'Drag to spin the globe freely in any direction. Shift-drag to pan. Wheel or +/− to zoom. Click or Enter opens a memory. Turn off 3D view for the 2D cluster.'
       : 'Pan the background, drag a node to rearrange, wheel or +/− to zoom toward the cursor, Fit map to see all. Click or Enter opens a memory. Search finds titles.';

@@ -140,7 +140,7 @@ def parse_rate_limits(result: object, observed_at: str | None = None) -> dict:
             append("provider-block", 100)
         windows.extend(bucket_windows)
     return {"provider": "codex", "status": "ok", "observed_at": observed,
-            "no_model_calls": True, "windows": windows}
+            "no_model_calls": True, "complete_bucket_map": bool(multi), "windows": windows}
 
 
 def find_codex() -> str:

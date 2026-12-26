@@ -6,10 +6,12 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'app'))
 from coordinator_handoff import Coordinator
 from coordinator_transfer import transfer
+from worker_models import CURRENT_CODEX
 from init_run import create_run
 from usage_guard import Guard, now, stamp
 
@@ -95,6 +97,118 @@ class AdvisoryCoordinatorTests(unittest.TestCase):
         self.assertEqual(result['status'], 'continue_astra')
         self.assertEqual(result['remaining_pct'], 25)
 
+    def test_expired_claude_reading_with_only_display_reset_is_unknown(self):
+        run, _ = create_run(self.root, 'claude-source', 'Continue the project', lead='claude')
+        self.guard.cache('claude', 1)
+        with self.guard.state() as data:
+            for window in data['windows'].values():
+                if window['provider'] == 'claude':
+                    window.update(reset_at=None, reset_display='1pm')
+        self.assertEqual(Coordinator(run).readiness(guard=self.guard)['status'], 'unknown')
+
+    def test_both_leads_at_threshold_keep_current_owner(self):
+        self.guard.cache('claude', 5)
+        result = self.transfer()
+        self.assertTrue(result['transfer_held'])
+        self.assertEqual(self.coordinator.read(), self.initial)
+        self.assertEqual(self.started, [])
+        with self.guard.state() as data:
+            self.assertEqual(data['reservations'], {})
+
+    def test_claude_handoff_uses_displayed_percentage_at_boundary(self):
+        run, _ = create_run(self.root, 'displayed', 'Keep the checkpoint current', lead='claude')
+        coordinator = Coordinator(run)
+        for used, status in ((94, 'continue_fable'), (95, 'handoff_due')):
+            with self.guard.state() as data:
+                for window in data['windows'].values():
+                    if window['provider'] == 'claude':
+                        window.update(displayed_used_pct=used, remaining_pct=99-used,
+                                      reset_at=None, observed_at=stamp())
+            result = coordinator.readiness(guard=self.guard)
+            self.assertEqual((result['status'], result['remaining_pct']), (status, 100-used))
+
+    def test_antigravity_handoff_compares_unrounded_account_allowance(self):
+        run, _ = create_run(self.root, 'precision', 'Keep the lead at more than five percent', lead='neon')
+        coordinator = Coordinator(run)
+        pools = ['agy:gemini-5h', 'agy:gemini-weekly']
+        for remaining, status in ((5.004, 'continue_neon'), (5.0, 'handoff_due')):
+            with self.subTest(remaining=remaining):
+                self.guard.observe([
+                    {'id': key, 'remaining_pct': remaining if index == 0 else 80,
+                     'observed_at': stamp(), 'reset_at': stamp(now() + timedelta(hours=1)),
+                     'source': 'synthetic Antigravity bucket'}
+                    for index, key in enumerate(pools)
+                ], 'antigravity', memberships={'gemini': pools})
+                result = coordinator.readiness(guard=self.guard, refresh=False, fresh_for=60)
+                self.assertEqual((result['status'], result['remaining_pct']), (status, remaining))
+
+    def test_checkpoint_saved_even_when_codex_signin_is_unavailable(self):
+        run, _ = create_run(self.root, 'signin', 'Keep the checkpoint current', lead='claude')
+        coordinator = Coordinator(run)
+        state = coordinator.read()
+        checkpoint = dict(state['checkpoint'], completed=['Saved before launch preflight'])
+        self.guard.cache('claude', 4)
+        with patch('lead_selection.describe', return_value={'codex_lead': 'sol', 'alternate_lead': 'sol'}), \
+                patch('codex_worker.plan_signin', return_value=False):
+            result = transfer(coordinator, checkpoint, 'fable', state['session'], 1, guard=self.guard,
+                              executable=self.executable, launcher=self.launch, checkpoint_milestone=True)
+        self.assertTrue(result['transfer_held'])
+        self.assertIn('sign-in', result['transfer_reason'])
+        self.assertEqual(coordinator.read()['checkpoint'], checkpoint)
+        self.assertEqual(coordinator.read()['status'], 'active')
+        self.assertEqual(self.started, [])
+
+    def test_checkpoint_command_transfers_both_directions_and_pins_claim(self):
+        import contextlib
+        import io
+        import json
+        import coordinator_handoff
+        for source, owner, target in [('astra', 'astra', 'fable'), ('claude', 'fable', 'astra'),
+                                      ('claude', 'fable', 'sol')]:
+            with self.subTest(source=source, target=target):
+                run, _ = create_run(self.root, 'milestone-' + target, 'Resume this exact run', lead=source)
+                coordinator = Coordinator(run)
+                before = coordinator.read()
+                source_pool, receiver_pool = ('claude', 'codex') if source == 'claude' else ('codex', 'claude')
+                self.guard.cache(source_pool, 5)
+                self.guard.cache(receiver_pool, 80)
+                checkpoint = dict(before['checkpoint'], completed=['Saved at the threshold'])
+                path = run / 'next.json'
+                path.write_text(json.dumps(checkpoint), encoding='utf-8')
+                commands = []
+                def launch(command, workspace):
+                    self.assertEqual(coordinator.read()['status'], 'handoff_ready')
+                    self.assertEqual(workspace, self.root)
+                    commands.append(command)
+                    return {'status': 'submitted'}
+                with patch.object(sys, 'argv', ['lead', 'checkpoint', '--run', str(run), '--owner', owner,
+                                  '--session', before['session'], '--generation', '1', '--file', str(path)]), \
+                     patch('coordinator_transfer.Guard', return_value=self.guard), \
+                     patch('coordinator_transfer.CLAUDE', self.executable), \
+                     patch('codex_worker.executable', return_value=str(self.executable)), \
+                     patch('codex_worker.plan_signin', return_value=True), \
+                     patch('lead_selection.describe', return_value={'codex_lead': target}), \
+                     patch('coordinator_transfer.launch_fable', side_effect=launch), \
+                     patch.object(subprocess, 'CREATE_NEW_CONSOLE', 16, create=True), \
+                     patch('coordinator_transfer.launch_codex', side_effect=launch), \
+                     contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(coordinator_handoff.main(), 0)
+                    self.assertEqual(coordinator_handoff.main(), 0)  # Same checkpoint retry, one launch.
+                pending = coordinator.read()
+                self.assertEqual(pending['status'], 'handoff_ready')
+                self.assertEqual(pending['checkpoint'], checkpoint)
+                handoff = pending['handoff']
+                self.assertEqual(handoff['to'], target)
+                self.assertEqual(len(commands), 1)
+                if source == 'claude':
+                    command = commands[0]
+                    self.assertEqual(command[command.index('--model') + 1], CURRENT_CODEX[target])
+                    self.assertEqual(handoff['receiving_model'], CURRENT_CODEX[target])
+                    self.assertIn(handoff['launch']['session'], commands[0][-1])
+                claimed = coordinator.claim(handoff['id'], handoff['launch']['session'],
+                                            pending['generation'], self.guard)
+                self.assertEqual(claimed['owner'], target)
+
     def test_cached_five_percent_qualifies_even_when_collector_launch_fails(self):
         self.guard.queue_error = True
         result = self.coordinator.readiness(guard=self.guard)
@@ -151,6 +265,17 @@ class AdvisoryCoordinatorTests(unittest.TestCase):
         self.assertEqual(self.coordinator.read(), self.initial)
         with self.guard.state() as data:
             self.assertEqual(data['reservations'], {})
+        self.assertEqual(self.started, [])
+
+    def test_final_checkpoint_after_closeout_never_starts_another_lead(self):
+        import json
+        path = self.run / 'run.json'
+        manifest = json.loads(path.read_text(encoding='utf-8'))
+        path.write_text(json.dumps(dict(manifest, status='completed')), encoding='utf-8')
+        result = transfer(self.coordinator, self.checkpoint, 'astra', self.initial['session'], 1,
+                          guard=self.guard, launcher=self.launch, checkpoint_milestone=True)
+        self.assertEqual(result['transfer_readiness']['status'], 'run_finished')
+        self.assertEqual(self.guard.queued, [])
         self.assertEqual(self.started, [])
 
     def test_positive_low_recipient_can_receive_five_percent_lead_handoff(self):

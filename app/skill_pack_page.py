@@ -6,7 +6,7 @@ and the server fills in the script nonce and the page token placeholders.
 
 __all__ = ["PAGE"]
 
-PAGE = """<!doctype html>
+PAGE = r"""<!doctype html>
 <html lang='en'>
 <head>
 <meta charset='utf-8'>
@@ -14,20 +14,18 @@ PAGE = """<!doctype html>
 <meta name="brain-token" content="__TOKEN__">
 <title>Skill packs</title>
 <style nonce="__NONCE__">
-:root{color-scheme:light dark;--sp-bg:#f6f7f9;--sp-panel:#ffffff;--sp-text:#1b1f24;--sp-muted:#5b6470;--sp-line:#d9dee5;--sp-accent:#2f5fd0;--sp-accent-text:#ffffff;--sp-soft:#eef3fd;--sp-ok:#1f7a4a;--sp-warn:#8a5a00;--sp-err:#b3261e;--sp-code:#f1f3f6}
-@media (prefers-color-scheme:dark){:root{--sp-bg:#14171b;--sp-panel:#1c2026;--sp-text:#e6e9ee;--sp-muted:#9aa4b1;--sp-line:#313843;--sp-accent:#8fb0ff;--sp-accent-text:#0e1320;--sp-soft:#222b3d;--sp-ok:#6fd39b;--sp-warn:#e8b65a;--sp-err:#ff8f86;--sp-code:#111418}}
+:root{--sp-bg:var(--ws-bg,#f6f7f9);--sp-panel:var(--ws-surface,#ffffff);--sp-text:var(--ws-text,#1b1f24);--sp-muted:var(--ws-muted,#5b6470);--sp-line:var(--ws-line,#d9dee5);--sp-accent:var(--ws-accent,#1b6b5d);--sp-accent-text:var(--ws-accent-ink,#ffffff);--sp-soft:var(--ws-accent-soft,#dcefe8);--sp-ok:var(--ws-good,#23694a);--sp-warn:var(--ws-warn,#80520f);--sp-err:var(--ws-bad,#a0372d);--sp-code:var(--ws-surface-2,#f1f0e9)}
 *{box-sizing:border-box}
 body{margin:0;background:var(--sp-bg);color:var(--sp-text);font:14px/1.5 system-ui,-apple-system,'Segoe UI',sans-serif}
 [hidden]{display:none!important}
-.sp{max-width:1240px;margin:0 auto;padding:16px}
-.sp h1{font-size:20px;margin:0 0 4px}
-.sp h2{font-size:15px;margin:0 0 8px}
-.sp h3{font-size:13px;margin:0 0 6px}
+.sp{max-width:1220px;margin:auto;padding:clamp(12px,2.5vw,30px);padding-top:8px;overflow-wrap:anywhere}
+.sp h1{font-size:clamp(22px,2.4vw,28px);letter-spacing:-.025em;line-height:1.25;margin:0 0 4px}
+.sp h2{font-size:17px;letter-spacing:-.01em;margin:0 0 10px}
+.sp h3{font-size:14px;margin:0 0 6px}
 .sp p{margin:0 0 8px}
 .sp a{color:var(--sp-accent)}
-.top{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:flex-start;margin-bottom:12px}
-.top nav{display:flex;gap:8px}
-.top nav a{border:1px solid var(--sp-line);border-radius:6px;padding:5px 10px;text-decoration:none;background:var(--sp-panel)}
+.top{margin:0 0 18px}
+.top p{color:var(--sp-muted);margin:0}
 .note{font-size:12px;color:var(--sp-muted)}
 .mono{font-family:ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
 .panel{background:var(--sp-panel);border:1px solid var(--sp-line);border-radius:10px;padding:14px;min-width:0}
@@ -35,7 +33,14 @@ body{margin:0;background:var(--sp-bg);color:var(--sp-text);font:14px/1.5 system-
 .field{display:flex;flex-direction:column;gap:4px;min-width:0}
 .field>span,.lbl{display:block;font-size:12px;color:var(--sp-muted);font-weight:600}
 .lbl{margin:8px 0 4px}
-.sp input[type=text],.sp select,.sp textarea{width:100%;font:inherit;color:inherit;background:var(--sp-bg);border:1px solid var(--sp-line);border-radius:6px;padding:7px 9px}
+.sp input[type=text],.sp select,.sp textarea{width:100%;font:inherit;color:inherit;background:var(--sp-bg);border:1px solid var(--sp-line);border-radius:7px;padding:8px 10px;min-height:39px}
+.sp :is(input,textarea)::placeholder{color:var(--sp-muted)}
+.sp button{min-height:39px}
+.sp .selected-list{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 10px}
+.sp .selected-list:empty{display:none}
+.sp .selected-list button{min-height:32px;border-radius:16px;padding:4px 10px;font-size:13px;color:var(--sp-accent);background:var(--sp-soft);overflow-wrap:anywhere}
+.sp .selected-list button:hover{border-color:var(--sp-accent)}
+.sp select{padding-right:25px;text-overflow:ellipsis}
 .sp textarea{resize:vertical;min-height:64px}
 .sp textarea.ctx{min-height:260px;font-family:ui-monospace,Consolas,monospace;font-size:12px;background:var(--sp-code)}
 .sp button{font:inherit;border:1px solid var(--sp-line);background:var(--sp-panel);color:inherit;border-radius:6px;padding:7px 12px;cursor:pointer}
@@ -47,19 +52,54 @@ body{margin:0;background:var(--sp-bg);color:var(--sp-text);font:14px/1.5 system-
 .status.ok{border-color:var(--sp-ok);color:var(--sp-ok)}
 .status.warn{border-color:var(--sp-warn);color:var(--sp-warn)}
 .status.error{border-color:var(--sp-err);color:var(--sp-err)}
-.stages{list-style:none;margin:12px 0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px}
-.stages li{background:var(--sp-panel);border:1px solid var(--sp-line);border-radius:8px;padding:8px 10px;display:flex;flex-direction:column;min-width:0}
-.st-k{font-size:12px;color:var(--sp-muted);font-weight:600}
-.st-v{overflow-wrap:anywhere}
-.layout{display:grid;gap:14px;align-items:start;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:auto auto auto auto 1fr;grid-template-areas:'task catalog' 'review catalog' 'run catalog' 'outcome catalog' '. catalog'}
+.stages{list-style:none;margin:14px 0;padding:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+.stages li{border-top:3px solid var(--sp-line);padding:6px 4px;display:flex;flex-direction:column;min-width:0}
+.stages li[aria-current=step]{border-color:var(--sp-accent)}
+.st-k{font-size:13px;font-weight:650}
+.st-v{font-size:12px;color:var(--sp-muted)}
+.layout{display:grid;gap:16px;align-items:start;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:auto auto auto auto 1fr;grid-template-areas:'task catalog' 'review catalog' 'run catalog' 'outcome catalog' '. catalog'}
 #p-task{grid-area:task}
-#p-catalog{grid-area:catalog}
+#p-catalog{grid-area:catalog;position:sticky;top:10px}
 #p-review{grid-area:review}
 #p-run{grid-area:run}
 #p-outcome{grid-area:outcome}
-.catalog-list{max-height:72vh;overflow:auto;margin-top:8px}
-@media (max-width:880px){.layout{grid-template-columns:minmax(0,1fr);grid-template-rows:none;grid-template-areas:'task' 'catalog' 'review' 'run' 'outcome'}.catalog-list{max-height:55vh}}
-.pack{border:1px solid var(--sp-line);border-radius:8px;padding:6px 10px;margin-bottom:8px}
+.catalog-list{max-height:clamp(220px,100vh - 286px,720px);overflow:auto;margin-top:12px;scrollbar-gutter:stable}
+.pack{border-top:1px solid var(--sp-line);padding:10px 4px}
+.pack>summary{padding:3px 0;list-style-position:inside}
+.pack[open]>summary{margin-bottom:6px;color:var(--sp-accent)}
+.pack .count{float:right}
+.skill:has(input:checked){background:var(--sp-soft)}
+.skill input{accent-color:var(--sp-accent);flex:none;width:16px;height:16px}
+.skill+.skill{margin-top:4px}
+.sp summary{cursor:pointer}
+.sp :is(summary,button:enabled):hover{color:var(--sp-accent);background:var(--sp-soft)}
+.sp :is(input,textarea,button,select){max-width:100%;min-width:0}
+.sp .primary:enabled:hover{background:var(--sp-accent);color:var(--sp-accent-text);filter:brightness(1.1)}
+#selected-summary{margin:10px 0 4px;font-weight:600;color:var(--sp-accent)}
+#review-hint{margin-top:6px}
+#preview-box{margin-top:8px}
+#preview-text{max-height:38vh}
+.sp .fields{grid-template-columns:repeat(auto-fit,minmax(min(175px,100%),1fr))}
+.sp .scope{display:grid;grid-template-columns:1fr 1fr 1.4fr auto;gap:12px;align-items:end}
+.sp .panel{padding:clamp(12px,1.6vw,20px);border-radius:14px}
+.sp .status{background:var(--sp-code)}
+.sp .status.error{background:var(--ws-bad-bg,var(--sp-code))}
+.sp .status.warn{background:var(--ws-warn-bg,var(--sp-code))}
+.sp .status.ok{background:var(--ws-good-bg,var(--sp-code))}
+.sp .panel>:last-child{margin-bottom:0}
+@media(max-width:840px){
+.layout{grid-template-columns:minmax(0,1fr);grid-template-rows:none;grid-template-areas:'task' 'catalog' 'review' 'run' 'outcome'}
+#p-catalog{position:static}.catalog-list{max-height:50vh}
+.sp .scope{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:600px){
+.stages li:not([aria-current]){display:none}.stages{grid-template-columns:1fr}
+.stages li{flex-direction:row;gap:8px;align-items:baseline}
+.sp .scope{grid-template-columns:minmax(0,1fr)}
+.sp .row>button{flex:1 1 100%}
+.sp .panel dl{grid-template-columns:minmax(0,1fr);row-gap:4px}
+.sp .panel dd{margin-bottom:6px}
+}
 .pack.rec,.skill.rec{border-color:var(--sp-accent);background:var(--sp-soft)}
 .pack summary{cursor:pointer;font-weight:600}
 .count{color:var(--sp-muted);font-weight:400;font-size:12px;margin-left:8px}
@@ -78,131 +118,166 @@ body{margin:0;background:var(--sp-bg);color:var(--sp-text);font:14px/1.5 system-
 .sp dt{color:var(--sp-muted)}
 .sp dd{margin:0;overflow-wrap:anywhere}
 .sp pre{margin:6px 0;padding:10px;background:var(--sp-code);border:1px solid var(--sp-line);border-radius:6px;font-family:ui-monospace,Consolas,monospace;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:420px;overflow:auto}
+
+.sp{font-size:15px}
+.sp .scope{gap:10px}
+.sp .note,.sp .skill-desc,.sp .field>span,.sp .lbl,.st-v{font-size:13px}
+.sp .panel>h2{font-size:18px;line-height:1.3;letter-spacing:-.015em;margin-bottom:10px}
+.sp .stages{background:var(--sp-panel);border:1px solid var(--sp-line);border-radius:12px;padding:6px;gap:4px}
+.sp .stages li{padding:7px 10px;border:0;border-radius:7px}
+.sp .stages li[aria-current=step]{color:var(--sp-accent);background:var(--sp-soft)}
+.sp .stages .st-k{font-weight:650}
+.sp .stages li[aria-current=step] .st-v{color:inherit}
+.sp #catalog-meta{font-size:13px;color:var(--sp-muted)}
+.sp .pack>summary{padding:6px 2px}
+.sp .pack{padding:6px 4px}
+.sp .skill{padding:9px;border-radius:8px}
+.sp .skill-desc{margin-top:4px}
+.sp .skill:has(input:checked){border-color:var(--sp-accent)}
+.sp #p-catalog .progress{width:100%;height:6px;display:block;border:0;background:var(--sp-line);border-radius:4px;overflow:hidden;accent-color:var(--sp-accent)}
+.sp .progress::-webkit-progress-bar{background:var(--sp-line)}
+.sp .progress::-webkit-progress-value{background:var(--sp-accent)}
+.sp .progress.over::-webkit-progress-value{background:var(--sp-err)}
+.sp #next-step{color:var(--sp-muted);margin:-4px 0 14px;font-size:14px}
+.sp #p-review:has(#preview-btn:enabled){border-color:var(--sp-accent)}
+@media(max-width:600px){
+ .sp .scope{grid-template-columns:1fr 1fr;gap:8px}
+ .sp .scope label[for=plans]{grid-column:1/2}
+ .sp .top{margin-bottom:10px}.sp .top p{font-size:14px}
+ .sp #review-hint,.sp #next-step{font-size:13px}
+ .sp .stages{margin:10px 0}
+ .sp #task{height:82px}
+ .sp select{padding-right:4px;font-size:14px}
+ .sp .scope label[for=plans]{grid-column:auto}
+ .sp .scope{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr)}
+ .sp #refresh{justify-self:stretch}
+ .sp .layout{gap:12px}
+}
+#pack-choices {margin:6px 0;gap:6px;flex-wrap:wrap}
+#pack-choices button {padding:4px 12px;min-height:30px}
+#pack-choices [aria-pressed=true] {background:var(--sp-accent);color:var(--sp-accent-text)}
+.tool-list {margin:8px 0;padding:8px 12px;border-left:3px solid var(--sp-accent);overflow-wrap:anywhere}
+.tool-list summary {cursor:pointer;font-weight:600}
+.tool-list strong {color:inherit}
 </style>
 </head>
 <body>
 __WORKSPACE_NAV__
 <div class='sp'>
 <header class='top'>
-<div>
 <h1>Skill packs</h1>
-<p class='note'>Task, then JEV advice, then lead review and load, then a supplied-text worker, then explicit acceptance and a usefulness judgment. Each step is separate and nothing runs on its own.</p>
-</div>
-<nav aria-label='Related pages'>
-<a id='link-home' href='/memory'>Dashboard</a>
-<a id='link-jev' href='/jev'>JEV</a>
-</nav>
+<p>Build a task-specific set of instructions. Review the exact text before sharing it.</p>
 </header>
 <main>
-<section class='panel' aria-labelledby='h-scope'>
-<h2 id='h-scope'>Scope</h2>
-<div class='fields'>
-<label class='field' for='project'><span>Project</span>
-<select id='project'>
-<option value='agent-orchestrator'>agent-orchestrator</option>
-<option value='openwhispr'>openwhispr</option>
-<option value='civil3d'>civil3d</option>
-</select></label>
-<label class='field' for='run'><span>Run ID (optional, never guessed)</span>
-<input type='text' id='run' maxlength='128' autocomplete='off' spellcheck='false'></label>
-<label class='field' for='reviewer'><span>Reviewer name (review, acceptance, usefulness)</span>
-<input type='text' id='reviewer' maxlength='100' autocomplete='name'></label>
+<section class='panel' aria-label='Plan settings'>
+<div class='scope'>
+<label class='field' for='project'><span>Project</span><select id='project'></select></label>
+<label class='field' for='run'><span>Run ID (optional)</span>
+<input type='text' id='run' maxlength='200' autocomplete='off' spellcheck='false' placeholder='Exact run ID'></label>
 <label class='field' for='plans'><span>Saved plans</span>
 <select id='plans'><option value=''>No saved plans</option></select></label>
-<button type='button' id='refresh'>Refresh (no provider call)</button>
+<button type='button' id='refresh'>Refresh</button>
 </div>
 <p id='scope-status' class='status' role='status' aria-live='polite' hidden></p>
 <p id='plans-status' class='status' role='status' aria-live='polite' hidden></p>
 </section>
-<ol class='stages' aria-label='Workflow state for the open plan'>
-<li><span class='st-k'>1. Recommendation</span><span class='st-v' id='st-rec'></span></li>
-<li><span class='st-k'>2. Lead review and load</span><span class='st-v' id='st-review'></span></li>
-<li><span class='st-k'>3. Requested execution</span><span class='st-v' id='st-exec'></span></li>
-<li><span class='st-k'>4. Acceptance</span><span class='st-v' id='st-accept'></span></li>
-<li><span class='st-k'>5. Usefulness judgment</span><span class='st-v' id='st-use'></span></li>
+<ol class='stages' aria-label='Plan progress'>
+<li><span class='st-k'>1. Task</span><span class='st-v' id='st-rec'></span></li>
+<li><span class='st-k'>2. Review</span><span class='st-v' id='st-review'></span></li>
+<li><span class='st-k'>3. Worker</span><span class='st-v' id='st-exec'></span></li>
+<li><span class='st-k'>4. Answer</span><span class='st-v' id='st-accept'></span></li>
+<li><span class='st-k'>5. Feedback</span><span class='st-v' id='st-use'></span></li>
 </ol>
+<p id='next-step' role='status'></p>
 <div class='layout'>
 <section class='panel' id='p-task' aria-labelledby='h-task'>
-<h2 id='h-task'>1. Task and recommendation</h2>
-<label class='lbl' for='task'>Task for the worker</label>
-<textarea id='task' maxlength='4000' rows='5' aria-describedby='task-count task-help'></textarea>
-<p class='note'><span id='task-count'>0 / 4000</span> - <span id='task-help'>Editing the task clears the recommendation and plan shown here.</span></p>
+<h2 id='h-task'>Describe the task</h2>
+<textarea id='task' maxlength='4000' rows='4' aria-labelledby='h-task' aria-describedby='task-count task-help' placeholder='What should the worker do?'></textarea>
+<p class='note'><span id='task-count'>0 / 4000</span> &middot; <span id='task-help'>Editing starts a new draft.</span></p>
 <div class='row'>
-<button type='button' class='primary' id='ask-jev'>Ask JEV to recommend (up to two calls)</button>
-<button type='button' id='manual'>Start manual plan (no provider call)</button>
+<button type='button' class='primary' id='manual'>Start manual plan</button>
+<button type='button' id='ask-jev'>Ask JEV for a suggestion</button>
 </div>
-<p class='note'>JEV advises a pack, then a skill, with up to two billed requests; validated cache hits make no new calls. Opening this page, refreshing, or opening a saved plan never calls a provider. If JEV is unavailable or unsure, start a manual plan and choose from the local catalog.</p>
+<p class='note'>Manual selection is local. JEV can make up to two billed calls to suggest a pack and a skill. You choose what to include.</p>
 <p id='task-status' class='status' role='status' aria-live='polite' hidden></p>
 <div id='rec' class='rec-box' tabindex='-1' hidden></div>
 </section>
 <section class='panel' id='p-catalog' aria-labelledby='h-catalog'>
-<h2 id='h-catalog'>Local skill catalog</h2>
-<p class='note' id='catalog-help'>Dormant packs stay outside session discovery. Only the SKILL.md text of the skills you select and review is loaded, and only for this task; nothing is activated globally.</p>
-<label class='lbl' for='filter'>Filter skills</label>
-<input type='text' id='filter' maxlength='80' autocomplete='off'>
+<h2 id='h-catalog'>Choose skills</h2>
+<p class='note' id='catalog-help'>Choose up to 3 skills and 24 KiB including headings. Dormant entries load on demand.</p>
+<label class='lbl' for='filter'>Search the catalog</label>
+<div class='row' id='pack-choices' role='group' aria-label='Quick filters'></div>
+<input type='text' id='filter' maxlength='80' autocomplete='off' placeholder='Filter by skill, pack or tool'>
+<progress id='context-usage' class='progress' max='24576' value='0' aria-label='Instruction size'></progress>
 <p id='selected-summary' class='note' role='status' aria-live='polite'></p>
-<p id='catalog-meta' class='note mono'></p>
+<div id='selected-list' class='selected-list' role='group' aria-label='Remove selected skills'></div>
+<p id='catalog-meta' class='note'></p>
 <p id='catalog-status' class='status' role='status' aria-live='polite' hidden></p>
 <div id='catalog' class='catalog-list' role='group' aria-labelledby='h-catalog' aria-describedby='catalog-help'></div>
 </section>
 <section class='panel' id='p-review' aria-labelledby='h-review'>
-<h2 id='h-review'>2. Lead review and load</h2>
-<form id='review-form' novalidate>
-<label class='lbl' for='review-note'>Review note (20 to 1000 characters)</label>
-<textarea id='review-note' minlength='20' maxlength='1000' rows='3' aria-describedby='review-hint'></textarea>
+<h2 id='h-review'>Review instructions</h2>
 <p id='review-hint' class='note'></p>
-<div class='row'><button type='submit' class='primary' id='review-btn'>Review and load selected skills for this task</button></div>
+<button type='button' id='preview-btn'>Preview selection</button>
+<div id='preview-box' hidden>
+<h3 id='preview-meta'></h3>
+<pre id='preview-text' aria-labelledby='preview-meta' tabindex='0'></pre>
+</div>
+<label class='lbl' for='reviewer'>Reviewer name</label>
+<input type='text' id='reviewer' maxlength='100' autocomplete='name'>
+<form id='review-form' novalidate>
+<label class='lbl' for='review-note'>Why do these instructions fit? (4 words and at least 20 characters)</label>
+<textarea id='review-note' minlength='20' maxlength='1000' rows='2' aria-describedby='review-hint'></textarea>
+<div class='row'><button type='submit' class='primary' id='review-btn'>Review and load</button></div>
 </form>
 <p id='review-status' class='status' role='status' aria-live='polite' hidden></p>
 <div id='context-box' class='sub' tabindex='-1' hidden>
-<h3>Loaded context (this task only)</h3>
+<h3>Reviewed instructions</h3>
 <dl id='review-facts'></dl>
-<p id='context-meta' class='note mono'></p>
 <div class='row'><button type='button' id='copy-btn'>Copy loaded context</button><button type='button' id='copy-voice'>Copy OpenWhispr request</button></div>
-<label class='lbl' for='voice-request'>Paste this into the Orchestrator target in OpenWhispr</label>
+<div id='voice-box'>
+<label class='lbl' for='voice-request'>Exact request for the OpenWhispr Orchestrator target</label>
 <textarea id='voice-request' rows='3' readonly></textarea>
+<p class='note'>With the voice gateway running and Orchestrator selected in OpenWhispr, open Use a reviewed skill plan above the workspace. Paste the request there. Choose one delivery route to avoid duplicate work.</p>
+</div>
 <p id='copy-status' class='status' role='status' aria-live='polite' hidden></p>
 <details id='context-details'>
-<summary>Show full loaded skill context (read-only)</summary>
+<summary>View full instructions and fingerprint</summary>
+<p id='context-meta' class='note mono'></p>
 <label class='lbl' for='context-text'>Loaded skill context</label>
 <textarea id='context-text' class='ctx' rows='14' readonly></textarea>
 </details>
 </div>
 </section>
-<section class='panel' id='p-run' aria-labelledby='h-run'>
-<h2 id='h-run'>3. Worker execution</h2>
+<section class='panel' id='p-run' aria-labelledby='h-run' hidden>
+<h2 id='h-run'>Send to a worker</h2>
 <form id='exec-form' novalidate>
 <div class='fields'>
 <label class='field' for='worker'><span>Worker</span>
 <select id='worker' aria-describedby='worker-help'>
-<option value='claude'>claude</option>
-<option value='grok'>grok</option>
-<option value='codex'>codex</option>
+<option value='claude'>Claude</option><option value='grok'>Grok</option><option value='codex'>Codex</option>
 </select></label>
-<button type='submit' class='primary' id='exec-btn'>Request execution (sent once)</button>
+<button type='submit' class='primary' id='exec-btn'>Send once</button>
 </div>
-<p id='worker-help' class='note'>Every worker route is supplied-text only: the worker receives the task and the loaded context as text and has no tools. The request uses the configured route, is sent only when you press the button, and is never retried from this page.</p>
+<p id='worker-help' class='note'>This starts a separate supplied-text run. The worker receives the task and instructions, including local paths, without tools. Project recall may incur JEV charges.</p>
 <p id='exec-hint' class='note'></p>
 </form>
 <p id='run-status' class='status' role='status' aria-live='polite' hidden></p>
 <div id='exec-box' class='sub' hidden>
-<h3>Requested execution</h3>
+<h3>Execution details</h3>
 <dl id='exec-facts'></dl>
 <p id='exec-note' class='note'></p>
-<div id='answer-box' hidden>
-<h3>Saved worker answer</h3>
-<pre id='answer' tabindex='0'></pre>
-</div>
+<div id='answer-box' hidden><h3>Saved worker answer</h3><pre id='answer' tabindex='0'></pre></div>
 </div>
 </section>
 <section class='panel' id='p-outcome' aria-labelledby='h-outcome'>
-<h2 id='h-outcome'>4. Acceptance and usefulness</h2>
+<h2 id='h-outcome'>Answer and feedback</h2>
 <p id='outcome-empty' class='note'>Available after a requested execution has finished and its answer is saved.</p>
 <form id='accept-form' novalidate hidden>
 <h3>Accept the saved answer</h3>
 <p class='note'>Acceptance is your explicit decision about the saved worker answer shown in step 3. Brain then records compact accepted evidence.</p>
 <p id='accept-state' class='note'></p>
-<label class='lbl' for='accept-note'>Acceptance note</label>
+<label class='lbl' for='accept-note'>Acceptance note (4 words and at least 20 characters)</label>
 <textarea id='accept-note' maxlength='1000' rows='2'></textarea>
 <div class='row'><button type='submit' class='primary' id='accept-btn'>Accept saved answer</button></div>
 <p id='accept-status' class='status' role='status' aria-live='polite' hidden></p>
@@ -221,7 +296,7 @@ __WORKSPACE_NAV__
 <option value='harmful'>harmful</option>
 </select></label>
 </div>
-<label class='lbl' for='feedback-note'>Usefulness note</label>
+<label class='lbl' for='feedback-note'>Usefulness note (4 words and at least 20 characters)</label>
 <textarea id='feedback-note' maxlength='1000' rows='2'></textarea>
 <div class='row'><button type='submit' class='primary' id='feedback-btn'>Record usefulness judgment</button></div>
 <p id='feedback-status' class='status' role='status' aria-live='polite' hidden></p>
@@ -234,18 +309,19 @@ __WORKSPACE_NAV__
 (function () {
 'use strict';
 var PROJECTS = ['agent-orchestrator', 'openwhispr', 'civil3d'];
+var PROJECT_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,159}$/;
 var WORKERS = ['claude', 'grok', 'codex'];
 var RATINGS = ['helped', 'neutral', 'harmful'];
 var MAX_SKILLS = 3;
 var TASK_MAX = 4000;
 var POLL_MS = 2000;
-var RUN_RE = /^[A-Za-z0-9._:-]{1,128}$/;
+var RUN_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/;
 var PLAN_MESSAGES = ['plans-status', 'task-status', 'review-status', 'copy-status', 'run-status', 'accept-status', 'feedback-status'];
-var REVIEWER_MSG = 'Enter a reviewer name (up to 100 characters) in the Scope panel.';
+var REVIEWER_MSG = 'Enter a reviewer name (up to 100 characters) in Review instructions.';
 var tokenMeta = document.getElementsByName('brain-token')[0];
 var token = tokenMeta ? tokenMeta.getAttribute('content') || '' : '';
 var state = {project: PROJECTS[0], run: '', catalog: null, index: Object.create(null), skillCount: 0, plans: [], plan: null, selected: [], use: null, useKey: '', useNote: '', busy: '', filter: ''};
-var scopeSeq = 0, planSeq = 0, pollTimer = null, leaving = false;
+var catalogSeq = 0, plansSeq = 0, scopeSeq = 0, planSeq = 0, pollTimer = null, leaving = false;
 var catalogKey = null, recKey = null, plansKey = null, lastContext = null, lastAnswer = null;
 var sendLock = Object.create(null), feedbackLock = Object.create(null);
 
@@ -326,17 +402,59 @@ function scopeHash() {
   if (state.run) p.set('run', state.run);
   return '#' + p.toString();
 }
+function ensureProjectOption(project) {
+  if (!PROJECT_RE.test(project)) return;
+  if (PROJECTS.indexOf(project) < 0) PROJECTS.push(project);
+  var sel = $('project');
+  if (!sel) return;
+  for (var i = 0; i < sel.options.length; i += 1) {
+    if (sel.options[i].value === project) return;
+  }
+  var o = el('option', '', project);
+  o.value = project;
+  sel.appendChild(o);
+}
+function loadProjects() {
+  api('GET', '/api/skills/projects').then(function (status) {
+    var list = status && Array.isArray(status.projects) ? status.projects : [];
+    if (!list.length) throw new Error('No skill projects are configured');
+    clear($('project'));
+    PROJECTS = [];
+    list.forEach(function (name) {
+      if (typeof name === 'string' && PROJECT_RE.test(name)) ensureProjectOption(name);
+    });
+    if (PROJECTS.indexOf(state.project) < 0) {
+      var unsupported = el('option', '', state.project + ' (unavailable)');
+      unsupported.value = state.project;
+      unsupported.disabled = true;
+      $('project').appendChild(unsupported);
+    }
+    $('project').value = state.project;
+  }).catch(function (err) { setStatus('scope-status', errText(err), 'error'); });
+}
 function readHash() {
   var p = new URLSearchParams(window.location.hash.replace('#', ''));
   var project = p.get('project') || '';
   var run = p.get('run') || '';
-  return {project: PROJECTS.indexOf(project) >= 0 ? project : PROJECTS[0], run: RUN_RE.test(run) ? run : ''};
+  if (PROJECT_RE.test(project)) ensureProjectOption(project);
+  return {project: PROJECT_RE.test(project) ? project : PROJECTS[0], run: RUN_RE.test(run) ? run : ''};
+}
+function readShortcut() {
+  var pack = new URLSearchParams(window.location.search).get('pack');
+  return ['video', 'modeling', 'engineering'].includes(pack) ? pack : '';
+}
+function syncPackLocation() {
+  // Only these three filters have a stable deep link. Keep free-form searches local.
+  var match = /^pack:(video|modeling|engineering)$/.exec(state.filter);
+  var search = match ? '?pack=' + match[1] : '';
+  var h = scopeHash();
+  if (window.location.search !== search || window.location.hash !== h) {
+    try { window.history.replaceState(null, '', window.location.pathname + search + h); } catch (e) {}
+  }
 }
 function syncLinks() {
-  var h = scopeHash();
-  $('link-home').setAttribute('href', '/memory' + h);
-  $('link-jev').setAttribute('href', '/jev' + h);
-  if (window.location.hash !== h) { try { window.history.replaceState(null, '', h); } catch (e) {} }
+  if (window.WorkspaceNavigation) window.WorkspaceNavigation.refresh({project: state.project, run: state.run});
+  syncPackLocation();
 }
 
 function validPlan(p) {
@@ -388,7 +506,17 @@ function indexCatalog(cat) {
     });
   });
 }
+function invalidatePreview() {
+  state.preview = null;
+  $('preview-text').textContent = '';
+  $('preview-box').hidden = true;
+  $('review-note').value = '';
+}
 function resetPlan() {
+  invalidatePreview();
+  $('accept-note').value = '';
+  $('feedback-note').value = '';
+  $('rating').value = '';
   state.plan = null;
   state.selected = [];
   state.use = null;
@@ -424,6 +552,7 @@ function schedulePoll() {
 
 function adoptPlan(plan, resetSelection) {
   state.plan = plan;
+  if (plan.review) invalidatePreview();
   if (plan.review && Array.isArray(plan.review.skill_ids)) state.selected = plan.review.skill_ids.map(str).slice(0, MAX_SKILLS);
   else if (resetSelection) state.selected = [];
   render();
@@ -432,10 +561,12 @@ function adoptPlan(plan, resetSelection) {
 }
 
 function loadCatalog() {
-  var s = scopeSeq;
+  var s = scopeSeq, request = ++catalogSeq;
   setStatus('catalog-status', 'Loading the local catalog...', '');
   api('GET', '/api/skills/catalog', {project_id: state.project}).then(function (data) {
-    if (s !== scopeSeq || leaving) return;
+    if (s !== scopeSeq || request !== catalogSeq || leaving) return;
+    if (data.project_id !== state.project) throw new Error('Unexpected project in catalog');
+    if (state.catalog && data.manifest_sha256 !== state.catalog.manifest_sha256) invalidatePreview();
     state.catalog = data;
     indexCatalog(data);
     if (!catalogLocked()) state.selected = state.selected.filter(function (id) { return !!state.index[id]; });
@@ -443,7 +574,7 @@ function loadCatalog() {
     setStatus('catalog-status', warnings.length ? 'Catalog warnings: ' + warnings.join('; ') : '', warnings.length ? 'warn' : '');
     render();
   }).catch(function (err) {
-    if (s !== scopeSeq || leaving) return;
+    if (s !== scopeSeq || request !== catalogSeq || leaving) return;
     state.catalog = null;
     indexCatalog(null);
     setStatus('catalog-status', 'The catalog could not be loaded: ' + errText(err), 'error');
@@ -451,13 +582,13 @@ function loadCatalog() {
   });
 }
 function loadPlans() {
-  var s = scopeSeq;
+  var s = scopeSeq, request = ++plansSeq;
   api('GET', '/api/skills/plans', {project_id: state.project}).then(function (data) {
-    if (s !== scopeSeq || leaving) return;
+    if (s !== scopeSeq || request !== plansSeq || leaving) return;
     state.plans = Array.isArray(data.plans) ? data.plans : [];
     renderPlans();
   }).catch(function (err) {
-    if (s !== scopeSeq || leaving) return;
+    if (s !== scopeSeq || request !== plansSeq || leaving) return;
     setStatus('scope-status', 'Saved plans could not be listed: ' + errText(err), 'error');
   });
 }
@@ -468,6 +599,7 @@ function refreshPlan(id, ok) {
     adoptPlan(plan, false);
   }).catch(function (err) {
     if (!ok()) return;
+    schedulePoll();
     setStatus('plans-status', 'Could not reload the saved plan: ' + errText(err), 'error');
   });
 }
@@ -477,6 +609,8 @@ function openPlan(id) {
   resetPlan();
   clearPlanMessages();
   render();
+  $('task').value = '';
+  updateCount();
   if (!id) return;
   var ok = fence();
   setStatus('plans-status', 'Opening the saved plan (no provider call)...', '');
@@ -484,6 +618,8 @@ function openPlan(id) {
     if (!ok()) return;
     if (!validPlan(plan) || plan.id !== id) throw new Error('Unexpected plan response');
     setStatus('plans-status', '', '');
+    $('run').value = state.run = str(plan.run_id);
+    syncLinks();
     $('task').value = str(plan.task);
     updateCount();
     adoptPlan(plan, true);
@@ -515,17 +651,22 @@ function maybeLoadUse() {
   });
 }
 
-function applyScope(project, run) {
+function applyScope(project, run, pack) {
   scopeSeq += 1;
   planSeq += 1;
   stopPoll();
+  var projectChanged = project !== state.project;
   state.project = project;
   state.run = run;
   state.catalog = null;
   indexCatalog(null);
   state.plans = [];
   resetPlan();
+  ensureProjectOption(project);
   $('project').value = project;
+  if (projectChanged) $('task').value = '';
+  updateCount();
+  $('filter').value = state.filter = pack ? 'pack:' + pack : '';
   $('run').value = run;
   syncLinks();
   clearPlanMessages();
@@ -538,6 +679,9 @@ function applyScope(project, run) {
 function refresh() {
   if (state.busy) return;
   setStatus('scope-status', '', '');
+  planSeq += 1;
+  stopPoll();
+  state.useKey = '';
   loadCatalog();
   loadPlans();
   if (state.plan) refreshPlan(state.plan.id, fence());
@@ -557,12 +701,14 @@ function recommend(useJev) {
   var ok = fence(), s = scopeSeq;
   var body = {project_id: state.project, task: task, jev: !!useJev};
   if (state.run) body.run_id = state.run;
+  $('task').value = task;
+  updateCount();
   setBusy(useJev ? 'recommend' : 'manual');
   setStatus('task-status', useJev ? 'Asking JEV (up to two billed calls)...' : 'Creating a manual plan (no provider call)...', '');
   api('POST', '/api/skills/recommend', null, body).then(function (plan) {
     if (!ok()) { if (s === scopeSeq && !leaving) loadPlans(); return; }
     if (!validPlan(plan)) throw new Error('Unexpected plan response');
-    setStatus('task-status', useJev ? 'JEV answered. The advice is below; nothing has been loaded or run.' : 'Manual plan created without a provider call. Select skills in the catalog, then review.', 'ok');
+    setStatus('task-status', useJev ? '' : 'Manual plan saved. Choose skills, then preview the instructions.', 'ok');
     adoptPlan(plan, false);
     loadPlans();
     reveal('rec');
@@ -573,6 +719,38 @@ function recommend(useJev) {
   }).then(function () { setBusy(''); });
 }
 
+function stalePlan() {
+  return !!state.plan && (!state.catalog || state.plan.manifest_sha256 !== state.catalog.manifest_sha256);
+}
+function validNote(note) {
+  return note.length >= 20 && note.length <= 1000 && note.split(/\s+/).length >= 4;
+}
+function preview() {
+  if (state.busy || !state.plan || stalePlan() || isReviewed(state.plan) || !state.selected.length) return;
+  var ok = fence(), ids = state.selected.slice(), digest = state.catalog.manifest_sha256;
+  var body = {project_id: state.project, plan_id: state.plan.id, skill_ids: ids, expected_manifest_sha256: digest};
+  setBusy('preview');
+  setStatus('review-status', 'Loading instructions locally...', '');
+  api('POST', '/api/skills/preview', null, body).then(function (ctx) {
+    if (!ok()) return;
+    if (stalePlan() || ctx.manifest_sha256 !== digest || !ctx.text || !ctx.sha256 ||
+        !Array.isArray(ctx.skills) || JSON.stringify(ctx.skills.map(function (s) { return s.id; })) !== JSON.stringify(ids)) {
+      throw new Error('The selection changed. Refresh and preview again');
+    }
+    state.preview = ctx;
+    $('preview-meta').textContent = 'Selected instructions · ' + (ctx.bytes / 1024).toFixed(1) + ' of 24 KiB';
+    $('preview-text').textContent = ctx.text;
+    $('preview-text').scrollTop = 0;
+    $('preview-box').hidden = false;
+    setStatus('review-status', '', '');
+    reveal('preview-text');
+  }).catch(function (err) {
+    if (!ok()) return;
+    invalidatePreview();
+    setStatus('review-status', errText(err), 'error');
+  }).finally(function () { setBusy(''); });
+}
+
 function review() {
   if (state.busy) return;
   var plan = state.plan, cat = state.catalog;
@@ -581,14 +759,14 @@ function review() {
   var problem = '';
   if (!plan) problem = 'Create or open a plan first.';
   else if (isReviewed(plan)) problem = 'This plan is already reviewed.';
-  else if (!cat || !cat.manifest_sha256) problem = 'The catalog is not loaded.';
+  else if (stalePlan() || !state.preview) problem = 'Preview the current selection first.';
   else if (!state.selected.length || state.selected.length > MAX_SKILLS) problem = 'Select one to three skills in the catalog.';
   else if (unknown.length) problem = 'A selected skill is not in the current catalog: ' + unknown.join(', ') + '.';
   else if (!reviewer || reviewer.length > 100) problem = REVIEWER_MSG;
-  else if (note.length < 20 || note.length > 1000) problem = 'Write a review note of 20 to 1000 characters.';
+  else if (!validNote(note)) problem = 'Describe the fit in 4 or more words and 20 to 1000 characters.';
   if (problem) { setStatus('review-status', problem, 'error'); return; }
   var ok = fence(), id = plan.id;
-  var body = {project_id: state.project, plan_id: id, skill_ids: state.selected.slice(), expected_manifest_sha256: str(cat.manifest_sha256), reviewer: reviewer, note: note};
+  var body = {project_id: state.project, plan_id: id, skill_ids: state.selected.slice(), expected_manifest_sha256: str(cat.manifest_sha256), expected_context_sha256: state.preview.sha256, reviewer: reviewer, note: note};
   setBusy('review');
   setStatus('review-status', 'Loading the selected skill text for this task...', '');
   api('POST', '/api/skills/review', null, body).then(function (p) {
@@ -607,6 +785,7 @@ function review() {
 
 function copyContext() {
   var text = state.plan && state.plan.context ? str(state.plan.context.text) : '';
+  if (stalePlan()) return;
   if (!text) { setStatus('copy-status', 'There is no loaded context to copy.', 'error'); return; }
   var done = function () { setStatus('copy-status', 'Copied to the clipboard.', 'ok'); };
   var fallback = function (err) {
@@ -630,6 +809,7 @@ function execute() {
   var plan = state.plan, worker = $('worker').value;
   var problem = '';
   if (!plan || !isReviewed(plan) || !plan.context) problem = 'Review and load context for this plan first.';
+  else if (stalePlan()) problem = 'The catalog changed. Start a new plan.';
   else if (plan.execution) problem = 'An execution was already requested for this plan (' + str(plan.execution.status) + '). It is not re-sent; start a new plan to run again.';
   else if (sendLock[plan.id]) problem = 'An earlier request for this plan had an uncertain outcome. It is not re-sent.';
   else if (WORKERS.indexOf(worker) < 0) problem = 'Choose a worker.';
@@ -637,10 +817,10 @@ function execute() {
   var ok = fence(), id = plan.id;
   setBusy('execute');
   setStatus('run-status', 'Requesting execution by ' + worker + ' (sent once)...', '');
-  api('POST', '/api/skills/execute', null, {project_id: state.project, plan_id: id, worker: worker}).then(function (p) {
+  api('POST', '/api/skills/execute', null, {project_id: state.project, plan_id: id, worker: worker, expected_context_sha256: plan.context.sha256}).then(function (p) {
     if (!ok()) return;
     if (!validPlan(p) || p.id !== id) throw new Error('Unexpected plan response');
-    setStatus('run-status', 'Execution requested from ' + worker + '.', 'ok');
+    setStatus('run-status', 'Execution recorded for ' + str(p.execution && p.execution.worker) + '.', 'ok');
     adoptPlan(p, false);
     loadPlans();
   }).catch(function (err) {
@@ -659,7 +839,7 @@ function accept() {
   if (!e || e.status !== 'finished') problem = 'Only a finished execution with a saved answer can be accepted.';
   else if (isAccepted()) problem = 'This answer is already accepted.';
   else if (!reviewer || reviewer.length > 100) problem = REVIEWER_MSG;
-  else if (!note || note.length > 1000) problem = 'Write an acceptance note (up to 1000 characters).';
+  else if (!validNote(note)) problem = 'Explain your decision in 4 or more words and 20 to 1000 characters.';
   if (problem) { setStatus('accept-status', problem, 'error'); return; }
   var ok = fence(), id = plan.id;
   setBusy('accept');
@@ -687,7 +867,7 @@ function feedback() {
   else if (currentFeedback() || feedbackLock[str(use.job_id)]) problem = 'A usefulness judgment was already sent for this job.';
   else if (RATINGS.indexOf(rating) < 0) problem = 'Choose a rating.';
   else if (!reviewer || reviewer.length > 100) problem = REVIEWER_MSG;
-  else if (!note || note.length > 1000) problem = 'Write a usefulness note (up to 1000 characters).';
+  else if (!validNote(note)) problem = 'Describe the effect in 4 or more words and 20 to 1000 characters.';
   if (problem) { setStatus('feedback-status', problem, 'error'); return; }
   var ok = fence(), job = str(use.job_id), id = plan.id;
   var body = {project_id: state.project, job_id: job, rating: rating, reviewer: reviewer, note: note, expected_source_sha256: str(use.source_sha256), expected_context_sha256: str(use.context_sha256)};
@@ -710,7 +890,7 @@ function feedback() {
 
 function planLabel(p) {
   var task = str(p.task);
-  return str(p.status) + (p.execution ? ' / ' + str(p.execution.status) : '') + ' - ' + (task.length > 70 ? task.slice(0, 70) + '...' : task);
+  return str(p.id).slice(0, 8) + ' · ' + str(p.status) + (p.execution ? ' / ' + str(p.execution.status) : '') + ' - ' + (task.length > 70 ? task.slice(0, 70) + '...' : task);
 }
 function renderPlans() {
   var sel = $('plans'), cur = state.plan ? state.plan.id : '';
@@ -724,6 +904,7 @@ function renderPlans() {
   sel.appendChild(first);
   plans.forEach(function (p) {
     var o = el('option', '', planLabel(p));
+    o.title = str(p.task);
     o.value = p.id;
     sel.appendChild(o);
   });
@@ -733,12 +914,23 @@ function renderPlans() {
 
 function renderStages() {
   var plan = state.plan, e = plan && plan.execution, rec = plan && plan.recommendation, fb = currentFeedback();
+  var step = !plan ? 0 : !isReviewed(plan) ? 1 : !e || e.status !== 'finished' ? 2 : !isAccepted() ? 3 : 4;
+  document.querySelectorAll('.stages li').forEach(function (node, i) {
+    if (i === step) node.setAttribute('aria-current', 'step');
+    else node.removeAttribute('aria-current');
+  });
+  $('next-step').textContent = !plan ? 'Describe the task to start a plan, or open a saved plan.' :
+    !isReviewed(plan) ? (state.preview ? 'Check the instruction preview before approving it.' : 'Choose up to three skills, then preview the instructions.') :
+    !e ? 'Your instructions are ready to copy or send to a worker.' :
+    e.status !== 'finished' ? 'Check the worker status before requesting another answer.' :
+    !isAccepted() ? 'Read the answer and its evidence before accepting it.' :
+    fb ? 'Your feedback is recorded.' : 'Rate whether the selected skills helped this answer.';
   var hasRec = !!rec && (!!rec.skill_id || !!rec.pack_id);
-  $('st-rec').textContent = !plan ? 'no plan open' : hasRec ? 'advice: ' + (str(rec.status) || 'received') : 'manual plan, no advice' + (rec && rec.status ? ' (' + str(rec.status) + ')' : '');
-  $('st-review').textContent = !plan ? '-' : isReviewed(plan) ? 'context loaded' + (plan.review && plan.review.reviewer ? ' by ' + str(plan.review.reviewer) : '') : 'not reviewed, nothing loaded';
-  $('st-exec').textContent = !plan ? '-' : !e ? 'not requested' : str(e.status) || 'unknown';
-  $('st-accept').textContent = !e ? '-' : isAccepted() ? 'accepted' : e.status === 'finished' ? 'awaiting explicit acceptance' : 'not eligible';
-  $('st-use').textContent = !e ? '-' : fb ? 'reviewer rated: ' + (typeof fb === 'object' && fb.rating ? str(fb.rating) : 'recorded') : 'no reviewer rating';
+  $('st-rec').textContent = !plan ? 'New draft' : hasRec ? 'advice: ' + (str(rec.status) || 'received') : (rec && rec.status === 'manual' ? 'Manual plan' : 'No suggestion');
+  $('st-review').textContent = !plan ? 'Choose skills' : isReviewed(plan) ? 'context loaded' + (plan.review && plan.review.reviewer ? ' by ' + str(plan.review.reviewer) : '') : state.preview ? 'Preview ready' : 'Awaiting review';
+  $('st-exec').textContent = !plan ? 'Choose a model' : !e ? 'not requested' : str(e.status) || 'unknown';
+  $('st-accept').textContent = !e ? 'Review output' : isAccepted() ? 'accepted' : e.status === 'finished' ? 'awaiting explicit acceptance' : 'not eligible';
+  $('st-use').textContent = !e ? 'Rate usefulness' : fb ? 'reviewer rated: ' + (typeof fb === 'object' && fb.rating ? str(fb.rating) : 'recorded') : 'no reviewer rating';
 }
 
 function renderRecommendation() {
@@ -747,8 +939,8 @@ function renderRecommendation() {
   if (key === recKey) return;
   recKey = key;
   clear(box);
-  box.hidden = !plan;
-  if (!plan) return;
+  box.hidden = !plan || !plan.recommendation || plan.recommendation.status === 'manual';
+  if (box.hidden) return;
   var rec = plan.recommendation;
   var recSkill = rec ? str(rec.skill_id) : '', recPack = rec ? str(rec.pack_id) : '';
   box.appendChild(el('h3', '', 'Recommendation (advice only)'));
@@ -768,8 +960,7 @@ function renderRecommendation() {
       btn.addEventListener('click', function () {
         if (catalogLocked() || state.selected.indexOf(recSkill) >= 0 || state.selected.length >= MAX_SKILLS) return;
         state.selected.push(recSkill);
-        syncSelection();
-        renderActions();
+        selectionChanged();
       });
       box.appendChild(btn);
     } else if (recSkill && !state.catalog) {
@@ -787,16 +978,43 @@ function renderRecommendation() {
     var pre = el('pre');
     var text = '';
     try { text = JSON.stringify(plan.decisions, null, 2); } catch (e) { text = String(plan.decisions); }
-    pre.textContent = text.slice(0, 6000);
+    pre.textContent = text;
     det.appendChild(pre);
     box.appendChild(det);
   }
 }
 
+function matchesTool(tool) {
+  var term = state.filter.replace(/[ ._-]/g, '');
+  return !!term && str(tool.name).toLowerCase().replace(/[ ._-]/g, '').indexOf(term) >= 0;
+}
+function renderTools(parent, pack) {
+  if (!Array.isArray(pack.tools)) return;
+  var searching = !!state.filter && !state.filter.startsWith('pack:') && pack.tools.some(matchesTool);
+  [false, true].forEach(function (optional) {
+    var group = pack.tools.filter(function (tool) { return (tool.kind === 'Candidate') === optional; });
+    if (!group.length) return;
+    var tools = el('details', 'tool-list');
+    tools.open = searching ? group.some(matchesTool) : !optional && !!state.filter;
+    var label = optional ? 'Optional connectors and workflows' : 'Tools for the lead';
+    tools.appendChild(el('summary', '', label + ' (' + group.length + ')'));
+    tools.appendChild(el('p', 'note', optional
+      ? 'Options to consider. This list installs nothing and grants no access.'
+      : 'Check availability in your editor. A text-only worker cannot use these tools.'));
+    group.forEach(function (tool) {
+      var item = el('p', 'note');
+      item.appendChild(el('strong', '', tool.name + ' · ' + tool.kind));
+      item.appendChild(el('span', '', ' — ' + tool.purpose));
+      tools.appendChild(item);
+    });
+    parent.appendChild(tools);
+  });
+}
 function matchesFilter(pack, skill) {
   if (!state.filter) return true;
-  var hay = [skill.id, skill.name, skill.description, pack.label].map(str).join(' ').toLowerCase();
-  return hay.indexOf(state.filter) >= 0;
+  if (state.filter.startsWith('pack:')) return state.filter === 'pack:' + str(pack.id).toLowerCase();
+  var hay = [skill.id, skill.name, str(skill.description).split(/not for:/i)[0], pack.label, pack.id].map(str).join(' ').toLowerCase();
+  return hay.indexOf(state.filter) >= 0 || (pack.tools || []).some(matchesTool);
 }
 function skillRow(skill, recSkill) {
   var id = str(skill.id);
@@ -814,11 +1032,19 @@ function skillRow(skill, recSkill) {
     body.appendChild(el('span', 'badge', 'Recommended'));
   }
   if (skill.availability !== undefined && skill.availability !== null && skill.availability !== '') body.appendChild(el('span', 'tag', fmt(skill.availability)));
-  body.appendChild(el('span', 'skill-id', id));
+  if (skill.name !== id) body.appendChild(el('span', 'skill-id', id));
+  body.appendChild(el('span', 'tag', skill.loadable === false ? 'Over 24 KiB · native only' : (skill.context_bytes / 1024).toFixed(1) + ' KiB'));
   if (skill.description) body.appendChild(el('span', 'skill-desc', str(skill.description)));
   label.appendChild(body);
   li.appendChild(label);
   return li;
+}
+function selectionSize() {
+  var cat = state.catalog;
+  if (!cat || !state.selected.length) return 0;
+  return state.selected.reduce(function (size, id) {
+    return state.index[id] ? size + state.index[id].context_bytes - cat.context_preamble_bytes : size;
+  }, cat.context_preamble_bytes);
 }
 function syncSelection() {
   var full = state.selected.length >= MAX_SKILLS, locked = catalogLocked();
@@ -826,10 +1052,38 @@ function syncSelection() {
   for (var i = 0; i < boxes.length; i += 1) {
     var on = state.selected.indexOf(boxes[i].value) >= 0;
     boxes[i].checked = on;
-    boxes[i].disabled = locked || (!on && full);
+    boxes[i].disabled = locked || (!on && (full || state.index[boxes[i].value].loadable === false));
   }
   var names = state.selected.map(skillName);
-  $('selected-summary').textContent = state.selected.length + ' of ' + MAX_SKILLS + ' selected' + (names.length ? ': ' + names.join(', ') : '') + (isReviewed(state.plan) ? ' (locked by the saved review)' : full ? ' - limit reached' : '');
+  var bytes = selectionSize();
+  var budget = bytes ? ' · ' + (bytes / 1024).toFixed(1) + ' of 24 KiB' : '';
+  var reviewed = isReviewed(state.plan);
+  var over = state.catalog && bytes > state.catalog.context_limit_bytes;
+  var meter=$('context-usage');
+  meter.max=(state.catalog && state.catalog.context_limit_bytes) || 24576;
+  meter.value=bytes||0;
+  meter.hidden=!state.selected.length;
+  meter.className='progress'+(over?' over':'');
+  meter.title=bytes+' of '+meter.max+' bytes';
+  $('selected-summary').textContent = state.selected.length + ' of ' + MAX_SKILLS + ' selected' + budget +
+    (reviewed ? ' · Locked by review · ' + names.join(', ') : over ? ' · Remove a skill to fit the limit' : full ? ' · Limit reached' : '');
+  var list = $('selected-list');
+  clear(list);
+  if (!reviewed) state.selected.forEach(function (id) {
+    var name = skillName(id), button = el('button', '', name + '  ×');
+    button.type = 'button';
+    button.disabled = locked;
+    button.setAttribute('aria-label', 'Remove ' + name);
+    button.addEventListener('click', function () {
+      if (catalogLocked()) return;
+      var at = state.selected.indexOf(id);
+      if (at < 0) return;
+      state.selected.splice(at, 1);
+      selectionChanged();
+      (list.children[at] || list.lastElementChild || $('filter')).focus();
+    });
+    list.appendChild(button);
+  });
 }
 function renderCatalog() {
   var box = $('catalog'), cat = state.catalog, plan = state.plan;
@@ -839,10 +1093,26 @@ function renderCatalog() {
   if (key !== catalogKey) {
     catalogKey = key;
     clear(box);
+    clear($('pack-choices'));
     if (!cat) {
       box.appendChild(el('p', 'note', 'No catalog is loaded.'));
     } else {
       var packs = Array.isArray(cat.packs) ? cat.packs : [];
+      var shortcuts = $('pack-choices');
+      [['video', 'Video'], ['modeling', '3D'], ['engineering', 'Coding'], ['', 'All']].forEach(function (pair) {
+        if (pair[0] && !packs.some(function (pack) { return pack.id === pair[0]; })) return;
+        var button = el('button', '', pair[1]);
+        button.type = 'button';
+        button.setAttribute('aria-pressed', String(state.filter === (pair[0] ? 'pack:' + pair[0] : '')));
+        button.addEventListener('click', function () {
+          $('filter').value = state.filter = pair[0] ? 'pack:' + pair[0] : '';
+          syncPackLocation();
+          renderCatalog();
+          var active = $('pack-choices').querySelector('[aria-pressed="true"]');
+          if (active) active.focus({preventScroll: true});
+        });
+        shortcuts.appendChild(button);
+      });
       var shown = 0;
       packs.forEach(function (pack) {
         if (!pack || typeof pack !== 'object') return;
@@ -856,19 +1126,21 @@ function renderCatalog() {
         d.open = !!state.filter || isRecPack || hasSelected || packs.length === 1;
         var sum = el('summary');
         sum.appendChild(el('span', '', str(pack.label) || str(pack.id)));
-        sum.appendChild(el('span', 'count', matches.length + (state.filter ? ' of ' + skills.length : '') + ' skills'));
+        sum.appendChild(el('span', 'count', matches.length + (state.filter ? ' of ' + skills.length : '') + (skills.length === 1 ? ' skill' : ' skills')));
         if (isRecPack) sum.appendChild(el('span', 'badge', 'Recommended pack'));
         d.appendChild(sum);
         if (pack.description) d.appendChild(el('p', 'note', str(pack.description)));
         var list = el('ul', 'skills');
         matches.forEach(function (skill) { list.appendChild(skillRow(skill, recSkill)); });
         d.appendChild(list);
+        renderTools(d, pack);
         box.appendChild(d);
       });
       if (!shown) box.appendChild(el('p', 'note', state.filter ? 'No skills match the filter.' : 'The catalog has no packs.'));
     }
   }
-  $('catalog-meta').textContent = cat ? 'Manifest ' + (str(cat.manifest_sha256) || 'unknown') + ' - ' + (Array.isArray(cat.packs) ? cat.packs.length : 0) + ' packs, ' + state.skillCount + ' skills' : '';
+  $('catalog-meta').title = cat ? 'Manifest ' + str(cat.manifest_sha256) : '';
+  $('catalog-meta').textContent = cat ? (Array.isArray(cat.packs) ? cat.packs.length : 0) + ' packs, ' + state.skillCount + ' skills' : '';
   syncSelection();
 }
 
@@ -876,8 +1148,9 @@ function renderContext() {
   var plan = state.plan, ctx = plan && plan.context;
   $('context-box').hidden = !ctx;
   var text = ctx ? str(ctx.text) : '';
-  $('copy-voice').disabled = !ctx || state.project !== 'openwhispr';
-  $('voice-request').value = ctx && state.project === 'openwhispr' ? 'use skill plan ' + plan.id + ': ' + plan.task : '';
+  $('voice-box').hidden = $('copy-voice').hidden = state.project !== 'openwhispr';
+  $('copy-btn').disabled = $('copy-voice').disabled = !ctx || stalePlan();
+  $('voice-request').value = ctx && !stalePlan() && state.project === 'openwhispr' ? 'use skill plan ' + plan.id + ': ' + plan.task : '';
   if (text !== lastContext) {
     lastContext = text;
     $('context-text').value = text;
@@ -900,7 +1173,9 @@ function renderRun() {
   var answer = '';
   if (e) {
     addRow(dl, 'Execution status', (str(e.status) || 'unknown') + (isActive(plan) ? ' (checking the saved plan every 2 seconds)' : ''));
+    addRow(dl, 'Worker', str(e.worker));
     addRow(dl, 'Job', str(e.job_id));
+    if (e.closeout) addRow(dl, 'Run closeout', str(e.closeout.status));
     addRow(dl, 'Run', str(e.run_id));
     if (e.error) addRow(dl, 'Error', fmt(e.error));
     addRow(dl, 'Review status', fmt(pick(plan, 'review_status')));
@@ -923,9 +1198,10 @@ function renderRun() {
 
 function renderOutcome() {
   var plan = state.plan, e = plan && plan.execution, fin = !!e && e.status === 'finished';
+  $('p-outcome').hidden = !fin;
   $('outcome-empty').hidden = fin;
   $('accept-form').hidden = !fin;
-  $('feedback-form').hidden = !fin;
+  $('feedback-form').hidden = !fin || !isAccepted();
   var dl = $('use-facts');
   clear(dl);
   if (!fin) return;
@@ -943,19 +1219,26 @@ function renderOutcome() {
 function renderActions() {
   var busy = !!state.busy, plan = state.plan, e = plan && plan.execution, cat = state.catalog;
   var reviewed = isReviewed(plan), full = state.selected.length >= MAX_SKILLS;
-  $('ask-jev').disabled = busy;
-  $('manual').disabled = busy;
+  var stale = stalePlan();
+  $('ask-jev').disabled = $('manual').disabled = busy || !cat || !$('task').value.trim();
   $('refresh').disabled = busy;
-  $('review-btn').disabled = busy || !plan || reviewed || !cat || !state.selected.length;
+  $('preview-btn').hidden = reviewed || !!state.preview;
+  var oversized = cat && selectionSize() > cat.context_limit_bytes;
+  $('preview-btn').disabled = busy || !plan || !cat || stale || oversized || !state.selected.length;
+  $('review-btn').disabled = busy || !state.preview || stale;
+  $('review-form').hidden = reviewed || !state.preview;
+  $('reviewer').hidden = $('reviewer').labels[0].hidden = !reviewed && !state.preview;
+  $('p-run').hidden = !reviewed;
   var hint = '';
-  if (!plan) hint = 'Create or open a plan first. A manual plan makes no provider call.';
-  else if (reviewed) hint = 'This plan is reviewed and its selection is locked. To load different skills, start a new plan.';
-  else if (!cat) hint = 'The catalog is not loaded, so nothing can be reviewed yet.';
-  else if (plan.manifest_sha256 && cat.manifest_sha256 && plan.manifest_sha256 !== cat.manifest_sha256) hint = 'The catalog changed since this plan was created. The review sends the manifest shown now; if the server rejects it, start a new plan.';
+  if (!plan) hint = 'Start a plan or open a saved one above.';
+  else if (!cat) hint = 'Waiting for the local catalog.';
+  else if (stale) hint = 'The catalog changed. Start a new plan to review the current instructions.';
+  else if (oversized) hint = 'Remove a skill above to bring the selection within 24 KiB.';
+  else if (reviewed) hint = 'Selection locked. Start a new plan to change it.';
   else if (!state.selected.length) hint = 'Select one to three skills in the catalog.';
-  else hint = 'Ready: ' + state.selected.length + ' selected. Loading applies to this task only.';
+  else hint = state.selected.map(skillName).join(' · ');
   $('review-hint').textContent = hint;
-  var canRun = !!plan && reviewed && !!plan.context && !e && !sendLock[plan.id];
+  var canRun = !!plan && !stale && reviewed && !!plan.context && !e && !sendLock[plan.id];
   $('exec-btn').disabled = busy || !canRun;
   $('worker').disabled = busy || !canRun;
   var execHint = '';
@@ -968,7 +1251,7 @@ function renderActions() {
   var use = state.use;
   $('feedback-btn').disabled = busy || !fin || !use || !!currentFeedback() || !!feedbackLock[str(use && use.job_id)];
   var rs = $('rec-select');
-  if (rs) rs.disabled = busy || catalogLocked() || full || state.selected.indexOf(rs.value) >= 0;
+  if (rs) rs.disabled = busy || stale || catalogLocked() || !state.index[rs.value] || state.index[rs.value].loadable === false || full || state.selected.indexOf(rs.value) >= 0;
 }
 
 function render() {
@@ -985,16 +1268,16 @@ function render() {
 $('project').addEventListener('change', function () {
   var p = $('project').value;
   if (PROJECTS.indexOf(p) < 0) { $('project').value = state.project; return; }
-  if (p !== state.project) applyScope(p, state.run);
+  if (p !== state.project) applyScope(p, '');
 });
 $('run').addEventListener('change', function () {
   var r = $('run').value.trim();
   if (r && !RUN_RE.test(r)) {
     $('run').value = state.run;
-    setStatus('scope-status', 'The run ID may use letters, digits, dot, underscore, colon and hyphen (up to 128 characters).', 'error');
+    setStatus('scope-status', 'Start with a letter or digit. Use letters, digits, dots, underscores or hyphens (up to 200 characters).', 'error');
     return;
   }
-  if (r !== state.run) applyScope(state.project, r);
+  if (r !== state.run) applyScope(state.project, r, readShortcut());
   else $('run').value = r;
 });
 $('plans').addEventListener('change', function () { openPlan($('plans').value); });
@@ -1013,8 +1296,16 @@ $('ask-jev').addEventListener('click', function () { recommend(true); });
 $('manual').addEventListener('click', function () { recommend(false); });
 $('filter').addEventListener('input', function () {
   state.filter = $('filter').value.trim().toLowerCase();
+  syncPackLocation();
   renderCatalog();
 });
+function selectionChanged() {
+  invalidatePreview();
+  setStatus('review-status', '', '');
+  renderStages();
+  syncSelection();
+  renderActions();
+}
 $('catalog').addEventListener('change', function (ev) {
   var t = ev.target;
   if (!t || t.className !== 'skill-cb') return;
@@ -1025,17 +1316,16 @@ $('catalog').addEventListener('change', function (ev) {
     } else if (at >= 0) {
       state.selected.splice(at, 1);
     }
-    setStatus('review-status', '', '');
-  }
-  syncSelection();
-  renderActions();
+    selectionChanged();
+  } else syncSelection();
 });
+$('preview-btn').addEventListener('click', preview);
 $('review-form').addEventListener('submit', function (ev) { ev.preventDefault(); review(); });
 $('copy-btn').addEventListener('click', copyContext);
 $('copy-voice').addEventListener('click', function () {
   var text = $('voice-request').value;
   if (!text) return;
-  navigator.clipboard.writeText(text).then(function () { setStatus('copy-status', 'OpenWhispr request copied.', 'ok'); })
+  Promise.resolve().then(function () { return navigator.clipboard.writeText(text); }).then(function () { setStatus('copy-status', 'OpenWhispr request copied.', 'ok'); })
     .catch(function () { $('voice-request').focus(); $('voice-request').select(); setStatus('copy-status', 'Select and copy the prepared request below.', 'warn'); });
 });
 $('exec-form').addEventListener('submit', function (ev) { ev.preventDefault(); execute(); });
@@ -1043,7 +1333,7 @@ $('accept-form').addEventListener('submit', function (ev) { ev.preventDefault();
 $('feedback-form').addEventListener('submit', function (ev) { ev.preventDefault(); feedback(); });
 window.addEventListener('hashchange', function () {
   var h = readHash();
-  if (h.project !== state.project || h.run !== state.run) applyScope(h.project, h.run);
+  if (h.project !== state.project || h.run !== state.run) applyScope(h.project, h.run, readShortcut());
   else syncLinks();
 });
 window.addEventListener('pagehide', function () { leaving = true; stopPoll(); });
@@ -1053,7 +1343,8 @@ window.addEventListener('pageshow', function (ev) {
 
 var initial = readHash();
 updateCount();
-applyScope(initial.project, initial.run);
+applyScope(initial.project, initial.run, readShortcut());
+loadProjects();
 if (!token) setStatus('scope-status', 'The page token is missing. Reload this page from the dashboard.', 'error');
 }());
 </script>

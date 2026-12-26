@@ -1,74 +1,80 @@
 # Dispatcher audit changes
 
-The supplied-text dispatcher now distinguishes a worker answering from Codex
-accepting that answer. Successful execution produces `status: awaiting_review`,
-`execution_status: succeeded`, and `review_status: pending`. A named reviewer must
-check the answer against the task requirements and record a substantive note before
-accepting or rejecting it. A nonempty answer is never automatically accepted.
+Success sets `status: awaiting_review`, `execution_status: succeeded`
+and `review_status: pending`. Named reviewers verify requirements and
+explain decisions.
 
 ## Task evidence and outputs
 
-Each dispatch has a unique job ID and writes:
+- `runs/tasks/<job_id>/record.json` — lifecycle, timestamps, prompt hash/length,
+  worker, requested and observed model details, reservation and export.
+- `runs/tasks/<job_id>/result.json` — canonical answer, provider response, usage,
+  lifecycle and review.
+- `workspaces/tasks/<job_id>/` — temporary material when needed.
 
-- `runs/tasks/<job_id>/record.json`: lifecycle, prompt SHA-256 and length, timestamps,
-  worker, requested model/effort, actual model metadata, reservation and export status.
-- `runs/tasks/<job_id>/result.json`: canonical answer, provider response, usage,
-  lifecycle and review evidence.
-- `workspaces/tasks/<job_id>/`: temporary provider task material where needed.
-
-The requested output path must have an existing parent and is exclusively created
-before a quota refresh or reservation. Concurrent dispatches cannot both claim the
-same output. A placeholder identifies the owning job while work runs. Replacement
-of the claimed file is detected before writing the answer. Canonical output is
-independent of the export path: an export failure cannot discard the answer or skip
-reservation cleanup. JSON state updates use flushed temporary files and atomic
-replacement. They cannot guarantee recovery from every disk or power failure.
-
-The requested export is a snapshot. Review changes the canonical result and task
-record, not previously exported copies. Review is blocked while dispatch cleanup
-is still running, preventing a late dispatcher write from erasing a review.
+Claim output before quota in an existing directory. Detect replacement.
+Flush temporary files before atomic swaps. Export failures preserve results
+and cleanup. Review canonical data only after cleanup.
 
 ## Provider boundaries
 
-- Claude uses the native executable directly, with safe mode, no tools, no Chrome,
-  strict MCP configuration, no permission prompts accepted automatically, and
-  remote-control startup disabled. Default model/effort are `sonnet`/`medium`;
-  `--claude-model` and `--claude-effort` support explicit bounded changes. Actual
-  returned `modelUsage`, `usage`, and the provider response remain available for
-  review, so requested model aliases are not mistaken for verified model identity.
-- Worker child environments remove Anthropic API/auth/base-URL variables and
-  Bedrock/Vertex/Foundry routing switches, as well as Google and xAI API keys.
-  Updater activity is disabled in the child. The parent environment is unchanged.
-  Do not add Claude `--bare`: the installed CLI documents API-key authentication
-  for that mode.
-- Grok retains its direct official executable, no tools/subagents/web search,
-  no updater, and account access route.
-- Automatic Gemini/Antigravity dispatch is held before any provider activity.
-  Antigravity plan mode does not enforce a tool-free boundary. Its manual interface
-  and quota monitoring can still be used; automatic dispatch needs an independently
-  verified isolation mechanism before being enabled.
-- Local chat still calls the loopback Ollama profile. No cloud SDK or fallback was
-  added to that path.
+At audit time, Claude defaulted to `sonnet`/`medium`. Check current configuration.
+Use `--claude-model` and `--claude-effort`, verify `modelUsage` and `usage`.
+Native safe mode disabled tools, Chrome, remote startup and automatic approvals
+with strict MCP. Avoid API-key `--bare`.
+
+Child processes remove Anthropic API/auth/base URL, Bedrock/Vertex/Foundry
+switches and Google/xAI keys. Suppress updates without changing parent.
+Grok uses official account CLI without tools, subagents or web.
+Automatic Gemini was held because plan mode permitted tools. Require current
+verified isolation. Ollama stays loopback-only.
+
+## Turn completion and inactivity
+
+Valid progress including Claude reasoning, Gemini steps and updated Copilot
+nonblank fragments renews inactivity. Enforce tool/output limits. Ollama uses
+socket inactivity. Antigravity disables supervised print timeout, retaining fixed
+probe limits. Voice and skill calls wait for completion.
+
+Default windows are 120/450/900/1350 seconds. Gemini Neon gets 30 minutes
+of silence at every size. Buffered Grok gets at least 900 seconds. Other
+Gemini models and updated Copilot get at least 450 seconds. Omit
+`--timeout-seconds` to keep model defaults. Old batches that request 540
+seconds of inactivity now get 1800. The saved request still identifies the
+original assignment. Check the original job before any retry.
+Older bridges retain fixed deadlines.
+
+When checking a quiet turn, compare the effective silence window to the
+last valid provider event. The supervisor also saves progress every two
+seconds. These file writes help Mission Control detect a stalled supervisor.
+They never extend the provider's window. Keep these cases in regression checks.
+
+| Observed sequence | Expected behavior |
+| --- | --- |
+| Neon handshake, then a valid final answer at 570 s | Accept the answer for review. The old 540 s cutoff is gone. |
+| Only supervisor snapshots for 1800 s after the handshake | Report an inactivity timeout. Leave the remote outcome uncertain. |
+| Valid progress at 450 s, then a final answer at 1900 s | The silence was 1450 s. Process the answer and allow the usual CLI cleanup. |
+| Explicit 90 s inactivity window, valid event at 45 s | Keep waiting at 90 s. The new silence deadline is 135 s. |
+| Old local process exited at 540 s with no final response | Check the saved task and remote outcome before any retry. |
+
+See `tests/test_execution_limits.py` for the numeric limits and
+`tests/test_worker_execution.py` for shorter local subprocess checks.
+
+Allow five seconds after final validation before cleanup.
+Keep answer/error and usage. Stalls request advisory refresh.
+Account readings cannot confirm turns.
 
 ## Failure and recovery
 
-Ordinary setup, provider-exit, malformed-result and export errors finish the quota
-reservation. Provider rate-limit exits also set the guard cooldown. Finished
-reservations remain accounted for until the guard has an appropriately fresh
-official usage snapshot. Successful answers survive optional dashboard/notification
-failures; cleanup errors are recorded separately.
+Ordinary setup, exit, malformed result and export failures settle reservations.
+Rate limits add cooldown. Track estimates until fresh readings. Dashboard failures
+preserve answers. Record cleanup errors separately.
 
-Timeouts and interruptions are different: the dispatcher kills and reaps its direct
-CLI child where possible and records its PID and termination evidence. A stopped
-CLI does not prove remote inference stopped. Such tasks are `recovery_required`,
-and their reservation stays active until the orchestrator confirms execution ended
-and explicitly reconciles the reservation. Local Ollama request timeouts are also
-uncertain because generation may continue in the server. A hard process crash may
-leave a `running` record and active reservation; neither expires automatically.
-
-The quota estimate is admission planning, not a provider-enforced spend limit.
-Turn and wall-time bounds do not guarantee a maximum token or subscription cost.
-There is no retry, provider switch, or paid fallback after failure.
+Timeouts/interruption stop local children where possible. Save PID, termination
+evidence and `recovery_required`. Remote or Ollama generation may continue.
+Crashes can leave `running` records. Retain reservations pending verified end
+and explicit reconciliation. No automatic retry, switch or paid fallback for
+uncertain work. Estimates and timeouts cannot cap spending.
 
 ## Commands
 
@@ -77,16 +83,11 @@ python app/dispatch_worker.py claude --prompt-file brief.txt --output answer.jso
 python app/dispatch_worker.py review JOB_ID --decision accepted --reviewer Codex --note "Reproduced each reported defect and checked the source evidence."
 ```
 
-`accepted` and `rejected` both require successful execution, completed cleanup, and
-an unreviewed answer. A review does not finish an uncertain reservation. The review
-note is evidence written by the reviewer; the application cannot establish that a
-reviewer's factual claims are true.
+`accepted` and `rejected` require successful unreviewed execution and cleanup.
+Reviews cannot settle uncertainty or prove factual correctness.
 
 ## Validation
 
-`python -m unittest discover -s tests -p test_dispatch_worker.py -v` covers 24
-regressions without live model calls: exclusive output ownership and replacement,
-invalid/export paths, canonical result survival, ordinary versus uncertain failure
-cleanup, quota rejection, disabled automatic Antigravity, response versus acceptance,
-actual model metadata, child environment isolation, native Claude flags, and direct
-process termination. Root orchestration separately owns the live provider check.
+`python -m unittest discover -s tests -p test_dispatch_worker.py -v` covered
+24 offline regressions across output ownership, persistence, failures, quota,
+review, model evidence, isolation and child cleanup. Verify live routes separately.

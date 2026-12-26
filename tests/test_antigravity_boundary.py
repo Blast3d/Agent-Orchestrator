@@ -195,8 +195,22 @@ class AntigravityBoundaryTests(unittest.TestCase):
         self.assertEqual(marker.read_text(), 'existing work')
         self.runner.assert_not_called()
 
-    def test_global_mcp_servers_prevent_even_inspection_calls(self):
+    def test_signed_in_workers_use_a_profile_separate_from_interactive_mcp(self):
         config = self.home / '.gemini/config/mcp_config.json'
+        config.parent.mkdir(parents=True)
+        config.write_text('{"mcpServers":{"personal":{"command":"interactive-only"}}}', encoding='utf-8')
+        base = {'USERPROFILE': str(self.home), 'ANTIGRAVITY_APP_DATA_DIR': str(self.home)}
+        self.assertEqual(boundary.interactive_environment(base)['USERPROFILE'], str(self.home))
+        child = boundary.child_environment(base)
+        self.assertNotEqual(child['USERPROFILE'], str(self.home))
+        self.assertNotIn('ANTIGRAVITY_APP_DATA_DIR', child)
+        boundary.prepare(self.work, base)
+        boundary.verify_prepared(self.work)
+        self.assertTrue(all(c.kwargs['env']['USERPROFILE'] == child['USERPROFILE']
+                            for c in self.runner.call_args_list))
+
+    def test_global_mcp_servers_in_worker_profile_prevent_even_inspection_calls(self):
+        config = boundary.worker_profile() / '.gemini/config/mcp_config.json'
         config.parent.mkdir(parents=True)
         config.write_text(json.dumps({'mcpServers': {'synthetic': {'command': 'do-not-start'}}}), encoding='utf-8')
         with self.assertRaises(boundary.BoundaryHeld):
@@ -204,7 +218,7 @@ class AntigravityBoundaryTests(unittest.TestCase):
         self.runner.assert_not_called()
 
     def test_malformed_global_mcp_config_holds(self):
-        config = self.home / '.gemini/config/mcp_config.json'
+        config = boundary.worker_profile() / '.gemini/config/mcp_config.json'
         config.parent.mkdir(parents=True)
         config.write_text('{invalid', encoding='utf-8')
         with self.assertRaises(boundary.BoundaryHeld):
@@ -300,7 +314,7 @@ class AntigravityBoundaryTests(unittest.TestCase):
         boundary.prepare(self.work, {})
         for name in ('antigravity-cli/settings.json', 'config/config.json', 'config/mcp_config.json'):
             with self.subTest(name=name):
-                path = self.home / '.gemini' / name
+                path = boundary.worker_profile() / '.gemini' / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text('{"synthetic_change":true}', encoding='utf-8')
                 with self.assertRaises(boundary.BoundaryHeld):
@@ -374,6 +388,11 @@ class AntigravityBoundaryTests(unittest.TestCase):
             # Each assignment needs a fresh isolated folder.
             shutil.rmtree(self.work / '.agents')
             (self.work / 'antigravity-preflight.json').unlink()
+
+    def test_supervised_idle_deadline_disables_the_cli_total_deadline(self):
+        command = boundary.command_for('brief', self.work, {}, timeout_seconds=120, idle_timeout=True)
+        self.assertEqual(command[command.index('--print-timeout') + 1], '0s')
+        self.assertTrue((self.work / 'antigravity-preflight.json').is_file())
 
     def test_proof_may_list_several_verified_model_tiers(self):
         self.assertEqual(boundary.verified_models({'model': 'one'}), {'one'})

@@ -20,7 +20,7 @@ function startBridge({token, getModel, runModel, isEnabled}) {
     if (req.method === 'GET' && req.url === '/status') {
       res.writeHead(200, {'Content-Type': 'application/json', 'Cache-Control': 'no-store'});
       return res.end(JSON.stringify({service: 'vscode-orchestrator-bots', version: 1,
-        enabled: isEnabled(), busy, model: getModel()}));
+        timeout_policy: 'inactivity', enabled: isEnabled(), busy, model: getModel()}));
     }
     if (req.method !== 'POST' || req.url !== '/task') return reject(404, 'Unknown action.');
     if (!isEnabled()) return reject(409, 'Run Agent Orchestrator: Enable VS Code Bots in VS Code.');
@@ -36,7 +36,8 @@ function startBridge({token, getModel, runModel, isEnabled}) {
       body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
       if (!body || typeof body.prompt !== 'string' || !body.prompt.trim() ||
           Buffer.byteLength(body.prompt) > 32 * 1024 || typeof body.model !== 'string' ||
-          !Number.isInteger(body.timeout_seconds) || body.timeout_seconds < 10 || body.timeout_seconds > 1800) {
+          !Number.isInteger(body.timeout_seconds) || body.timeout_seconds < 10 || body.timeout_seconds > 1800 ||
+          (body.timeout_policy !== undefined && body.timeout_policy !== 'inactivity')) {
         return reject(400, 'Invalid task brief, model or deadline.');
       }
     } catch (_) { return reject(400, 'Invalid task request.'); }
@@ -46,7 +47,14 @@ function startBridge({token, getModel, runModel, isEnabled}) {
     if (!model || body.model !== model.id) return reject(409, 'The selected bot model changed. Start a new assignment.');
     busy = true;
     const controller = new AbortController(); active.add(controller);
-    const timer = setTimeout(() => controller.abort(), body.timeout_seconds * 1000);
+    const timeout = () => {
+      controller.abort();
+      // Close the stream without a terminal result even if cancellation takes
+      // time to settle. The bridge retains its busy slot until the model exits.
+      res.end();
+    };
+    const windowMs = body.timeout_seconds * 1000;
+    let timer = setTimeout(timeout, windowMs);
     res.on('close', () => controller.abort());
     res.writeHead(200, {'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store'});
     const emit = event => { if (!res.destroyed) res.write(JSON.stringify(event) + '\n'); };
@@ -58,6 +66,10 @@ function startBridge({token, getModel, runModel, isEnabled}) {
         if (typeof text !== 'string') throw new Error('unsupported-response');
         size += Buffer.byteLength(text);
         if (size > MAX_ANSWER) { controller.abort(); throw new Error('output-limit'); }
+        if (body.timeout_policy === 'inactivity' && text.trim()) {
+          clearTimeout(timer);
+          timer = setTimeout(timeout, windowMs);
+        }
         answer += text;
         emit({type: 'stream_event', event: {delta: {type: 'text_delta', text}}});
       }

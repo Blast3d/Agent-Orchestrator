@@ -182,10 +182,22 @@ class IsolatedSuiteTests(unittest.TestCase):
 
     def test_checkpoint_never_does_background_warm_recall(self):
         contestant=self.transport_for('solo-jev-warm')
-        packet={'operating_context': {'context': contestant.guide}}
+        packet={'operating_context': {'context': contestant.guide_source}}
         with patch.object(transport, 'start_run', return_value=packet) as start:
             contestant.checkpoint('warm round', memory=True)
         self.assertTrue(start.call_args.kwargs['no_memory'])
+
+    def test_guide_check_binds_exact_windows_bytes_without_changing_prompt(self):
+        path = self.root/'app/assets/orchestration-context.md'
+        normalized = path.read_text(encoding='utf-8')
+        windows = normalized.replace('\n', '\r\n')
+        path.write_bytes(windows.encode('utf-8'))
+        contestant = self.transport_for('solo-jev-warm')
+        self.assertEqual(contestant.guide, normalized)
+        self.assertEqual(contestant.guide_source, windows)
+        with patch.object(transport, 'start_run', return_value={'operating_context': {'context': normalized}}):
+            with self.assertRaises(AssertionError):
+                contestant.checkpoint('warm round')
 
     def test_uncertain_call_is_never_retried(self):
         contestant=self.transport_for('solo-cold')
@@ -212,6 +224,7 @@ class IsolatedSuiteTests(unittest.TestCase):
              patch.object(transport.subprocess, 'Popen', side_effect=popen):
             brain.return_value.search.return_value=recall()
             result=contestant.call('native-one', 'OpenAI', 'same frozen prompt', True)
+        brain.return_value.search.assert_called_once_with(contestant.query, contestant.project, jev=True)
         self.assertEqual(result['memory_retrieval'], recall()['retrieval'])
         self.assertEqual(result['memory_trace_id'], 'trace-123')
         self.assertTrue(result['memory_execution_requested'])
@@ -242,6 +255,7 @@ class IsolatedSuiteTests(unittest.TestCase):
         self.assertEqual(argv[argv.index('--claude-model')+1], 'opus')
         self.assertEqual(argv[argv.index('--claude-effort')+1], 'medium')
         self.assertIn('--no-auto-fallback', argv)
+        self.assertIn('--memory-jev', argv)
 
     def test_preflight_does_not_construct_child_or_search(self):
         before={p.relative_to(self.root):p.read_bytes() for p in self.root.rglob('*') if p.is_file()}

@@ -148,7 +148,7 @@ def run_counts(tasks_root, run_id, *, limit=2000, since=None):
                 counts["dispatched"] += 1
             if execution == "succeeded" and review == "accepted":
                 counts["accepted"] += 1
-            if review == "rejected":
+            if review == "rejected" and execution == "succeeded":
                 counts["rejected"] += 1
             for status in ("held", "failed", "uncertain"):
                 if execution == status:
@@ -208,6 +208,55 @@ def _load_run_mix(run_dir):
     return current
 
 
+def _plan_by_share(root, run_dir, report):
+    """Use the same accepted-work preview as the viewer, never a self-reported percentage."""
+    report["selection_basis"] = "dispatch_counts"
+    if not report["targets"] or report["scan_truncated"] or not report["eligible"]:
+        return
+    counts = report["counts"]
+    if any(m["dispatched"] != m["accepted"] or m["uncertain"] for m in counts.values()):
+        report["preview_note"] = "Work is still outstanding. Check existing assignments before adding more."
+        return
+    path = run_dir / "contributions-ledger.json"
+    try:
+        ledger = _read_object(path, 2 * 1024**2)
+        if not ledger.get("work_items"):
+            return
+        from contributions import build_report
+        from run_operations import RunOperations
+        audit = build_report(ledger)
+        if (audit["scope_id"] != run_dir.name or not audit["attribution_complete"]
+                or audit["work_status_counts"]["pending"] or not audit["accepted_weight"]
+                or audit != _read_object(run_dir / "contribution-audit.json", 2 * 1024**2)):
+            raise ValueError("Audit is not current")
+        operations = RunOperations(root)
+        if operations.run(run_dir.name) != run_dir.resolve():
+            raise ValueError("Run path mismatch")
+        preview = operations.coverage(run_dir.name)
+        part = preview["participation"]
+        if (preview["notices"] or part["unverified_pct"] or not part["total_weight"]
+                or preview["lead_family"] != report["lead_family"]
+                or part["targets"] != report["targets"] or part["tolerance"] != report["tolerance"]
+                or any(counts[_family_worker(f)]["accepted"] != n
+                       for f, n in preview["worker_task_counts"].items())
+                or ledger != _read_object(path, 2 * 1024**2)):
+            raise ValueError("Incomplete or changed contribution evidence")
+    except Exception:
+        # Missing or damaged optional evidence must never grant credit or
+        # change worker eligibility. The ordinary count-based plan still works.
+        report["preview_note"] = "Check the run's contribution audit and accepted work before closeout."
+        return
+
+    families = [f for f in preview["required_worker_families"] if _family_worker(f) in report["eligible"]]
+    if not families:
+        return
+    missing = preview["missing_worker_families"]
+    family = min(families, key=lambda f: (f not in missing, part["deltas"][f],
+                                           _family_worker(f) != report["worker"]))
+    report.update(worker=_family_worker(family), selection_basis="accepted_shares",
+                  participation=part, missing_worker_families=missing)
+
+
 def _selection(root, run_dir, size, check, boundary):
     run_dir = Path(run_dir)
     coordinator = _read_object(run_dir / "coordinator.json", 64 * 1024)
@@ -256,6 +305,7 @@ def _selection(root, run_dir, size, check, boundary):
         )
         if mix_error:
             report["error"] = mix_error
+        _plan_by_share(root, run_dir, report)
     return report, policy
 
 
@@ -333,6 +383,21 @@ def render(report):
         if targets:
             shown = ", ".join(f"{family}={share}" for family, share in targets.items())
             lines.append(f"Targets: {shown}; tolerance={report.get('tolerance')}")
+            if report.get("selection_basis") == "accepted_shares":
+                part = report["participation"]
+                lines.append("Accepted work preview: " + ", ".join(
+                    f"{f} {pct:g}%" for f, pct in part["actual"].items()))
+                if report["missing_worker_families"]:
+                    lines.append("Missing accepted work from " + ", ".join(report["missing_worker_families"]))
+                outside = [f for f, ok in part["within"].items() if not ok]
+                if outside:
+                    lines.append("Outside tolerance: " + ", ".join(outside))
+                if part["met"]:
+                    lines.append("The current mix meets its targets. Full closeout checks still apply.")
+            else:
+                lines.append("Planning by assignment count. Refresh the contribution audit to check actual shares.")
+                if report.get("preview_note"):
+                    lines.append(report["preview_note"])
         note = report.get("target_note")
         if note:
             lines.append(note)

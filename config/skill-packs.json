@@ -7,7 +7,8 @@
     "openwhispr": "${openwhispr}/.agents/skills",
     "civil3d": "${civil3d}/.codex/skills",
     "vibe": "${library}/dormant/vibe-skills/bundled/skills",
-    "video": "${library}/dormant/video-hyperframes"
+    "on-demand": "~/.agents/skills-archive/on-demand",
+    "workflows": "${orchestrator}/skills"
   },
   "packs": [
     {
@@ -43,32 +44,32 @@
     },
     {
       "id": "engineering",
-      "label": "Engineering",
-      "description": "Debug, test, review, verify, and assess performance using the maintained engineering skills.",
+      "label": "Coding and testing",
+      "description": "Use native coding for ordinary changes. Choose specialist checks for desktop boundaries, browser behavior, performance or CI.",
       "skills": [
         {
-          "id": "systematic-debugging",
-          "root": "agents",
-          "path": "systematic-debugging/SKILL.md",
+          "id": "desktop-regression",
+          "root": "workflows",
+          "path": "desktop-regression/SKILL.md",
           "availability": "installed"
         },
         {
-          "id": "tdd-guide",
+          "id": "playwright",
           "root": "agents",
-          "path": "tdd-guide/SKILL.md",
+          "path": "playwright/SKILL.md",
+          "availability": "installed"
+        },
+        {
+          "id": "windows-node-electron-security",
+          "root": "agents",
+          "path": "windows-node-electron-security/SKILL.md",
           "availability": "installed"
         },
         {
           "id": "property-based-testing",
-          "root": "agents",
+          "root": "on-demand",
           "path": "property-based-testing/SKILL.md",
-          "availability": "installed"
-        },
-        {
-          "id": "verification-before-completion",
-          "root": "agents",
-          "path": "verification-before-completion/SKILL.md",
-          "availability": "installed"
+          "availability": "dormant"
         },
         {
           "id": "gh-address-comments",
@@ -83,16 +84,52 @@
           "availability": "installed"
         },
         {
-          "id": "deslop",
-          "root": "agents",
-          "path": "deslop/SKILL.md",
-          "availability": "installed"
+          "id": "detecting-performance-regressions",
+          "root": "on-demand",
+          "path": "detecting-performance-regressions/SKILL.md",
+          "availability": "dormant"
+        }
+      ],
+      "tools": [
+        {
+          "name": "context7",
+          "kind": "MCP",
+          "purpose": "Check a version-specific library call when the installed examples do not answer it."
         },
         {
-          "id": "detecting-performance-regressions",
-          "root": "agents",
-          "path": "detecting-performance-regressions/SKILL.md",
-          "availability": "installed"
+          "name": "playwright",
+          "kind": "MCP",
+          "purpose": "Record repeatable browser interactions and check the resulting page."
+        },
+        {
+          "name": "chromeDevTools",
+          "kind": "MCP",
+          "purpose": "Trace a slow screen, inspect layout or diagnose a failed request."
+        },
+        {
+          "name": "github",
+          "kind": "MCP",
+          "purpose": "Check repository history, pull requests and failing workflows within the authorized scope."
+        },
+        {
+          "name": "openaiDeveloperDocs",
+          "kind": "MCP",
+          "purpose": "Verify current OpenAI APIs and model-specific options."
+        },
+        {
+          "name": "microsoftLearn",
+          "kind": "MCP",
+          "purpose": "Check Windows, PowerShell and Microsoft platform guidance."
+        },
+        {
+          "name": "Sentry",
+          "kind": "Candidate",
+          "purpose": "Optional MCP for inspecting production errors and traces in approved Sentry projects. Check access and event privacy first."
+        },
+        {
+          "name": "Figma",
+          "kind": "Candidate",
+          "purpose": "Optional MCP for deriving UI work from an approved design file, including selected components and variables."
         }
       ]
     },
@@ -124,18 +161,12 @@
     {
       "id": "openwhispr",
       "label": "OpenWhispr",
-      "description": "Integrate OpenWhispr APIs and CLI, maintain hands-free voice control and Windows hooks, and keep project skills consistent.",
+      "description": "Maintain OpenWhispr dictation, app activity, Windows paste targets and hooks, the desktop and docked Workspace, VR, API and CLI integrations, and project skills.",
       "skills": [
         {
-          "id": "openwhispr-api",
+          "id": "openwhispr-integrations",
           "root": "openwhispr",
-          "path": "openwhispr-api/SKILL.md",
-          "availability": "installed"
-        },
-        {
-          "id": "openwhispr-cli",
-          "root": "openwhispr",
-          "path": "openwhispr-cli/SKILL.md",
+          "path": "openwhispr-integrations/SKILL.md",
           "availability": "installed"
         },
         {
@@ -161,17 +192,96 @@
           "root": "agents",
           "path": "windows-hook-debugging/SKILL.md",
           "availability": "installed"
+        },
+        {
+          "id": "openwhispr-agent-watchers",
+          "root": "openwhispr",
+          "path": "openwhispr-agent-watchers/SKILL.md",
+          "availability": "installed"
+        },
+        {
+          "id": "openwhispr-unified-workspace",
+          "root": "openwhispr",
+          "path": "openwhispr-unified-workspace/SKILL.md",
+          "availability": "installed"
+        },
+        {
+          "id": "pimax-pcvr-development",
+          "root": "openwhispr",
+          "path": "pimax-pcvr-development/SKILL.md",
+          "availability": "installed"
+        },
+        {
+          "id": "windows-uia-composer-target",
+          "root": "openwhispr",
+          "path": "windows-uia-composer-target/SKILL.md",
+          "availability": "installed"
+        }
+      ],
+      "tools": [
+        {
+          "name": "spotify",
+          "kind": "MCP",
+          "purpose": "Control approved playback. Do not embed streaming audio in a film."
+        },
+        {
+          "name": "chromeDevTools",
+          "kind": "MCP",
+          "purpose": "Trace a slow screen, inspect layout or diagnose a failed request."
         }
       ]
     },
     {
       "id": "civil3d",
       "label": "Civil 3D and survey",
-      "description": "Project DWG, traverse, survey-data, and edit-protection skills require the maintained Civil3D skill root. No unverified skill names are exposed.",
+      "description": "Inspect layers, normalize survey descriptions and verify drawing edits in the Civil 3D project.",
       "roots": [
         "civil3d"
       ],
-      "skills": []
+      "skills": [
+        {
+          "id": "dwg-layer-inspector",
+          "root": "civil3d",
+          "path": "dwg-layer-inspector/SKILL.md",
+          "availability": "installed"
+        },
+        {
+          "id": "survey-table-to-traverse",
+          "root": "civil3d",
+          "path": "survey-table-to-traverse/SKILL.md",
+          "availability": "installed"
+        },
+        {
+          "id": "csv-description-normalizer",
+          "root": "civil3d",
+          "path": "csv-description-normalizer/SKILL.md",
+          "availability": "installed"
+        },
+        {
+          "id": "protect-user-edits",
+          "root": "civil3d",
+          "path": "protect-user-edits/SKILL.md",
+          "availability": "installed"
+        },
+        {
+          "id": "read-only-file-safety",
+          "root": "civil3d",
+          "path": "read-only-file-safety/SKILL.md",
+          "availability": "installed"
+        },
+        {
+          "id": "command-name-collision-check",
+          "root": "civil3d",
+          "path": "command-name-collision-check/SKILL.md",
+          "availability": "installed"
+        },
+        {
+          "id": "sync-doc-comments",
+          "root": "civil3d",
+          "path": "sync-doc-comments/SKILL.md",
+          "availability": "installed"
+        }
+      ]
     },
     {
       "id": "mcp",
@@ -184,6 +294,18 @@
           "root": "vibe",
           "path": "mcp-integration/SKILL.md",
           "availability": "dormant"
+        }
+      ],
+      "tools": [
+        {
+          "name": "openaiDeveloperDocs",
+          "kind": "MCP",
+          "purpose": "Check tool and client contracts before updating host settings."
+        },
+        {
+          "name": "context7",
+          "kind": "MCP",
+          "purpose": "Check a version-specific library call when the installed examples do not answer it."
         }
       ]
     },
@@ -235,101 +357,135 @@
     },
     {
       "id": "research",
-      "label": "Research",
-      "description": "Optional current documentation lookup and research validation. Provider-specific research tools need existing task authorization and available routes.",
+      "label": "Tool compatibility",
+      "description": "Compare installed MCP, CLI and model capabilities with upstream releases. Use native search for ordinary research.",
       "optional": true,
       "skills": [
         {
-          "id": "documentation-lookup",
-          "root": "vibe",
-          "path": "documentation-lookup/SKILL.md",
-          "availability": "dormant"
+          "id": "tool-compatibility",
+          "root": "workflows",
+          "path": "tool-compatibility/SKILL.md",
+          "availability": "installed"
+        }
+      ],
+      "tools": [
+        {
+          "name": "context7",
+          "kind": "MCP",
+          "purpose": "Check version-specific library documentation before a compatibility probe."
         },
         {
-          "id": "comprehensive-research-agent",
-          "root": "vibe",
-          "path": "comprehensive-research-agent/SKILL.md",
-          "availability": "dormant"
+          "name": "openaiDeveloperDocs",
+          "kind": "MCP",
+          "purpose": "Check current model feature and endpoint support."
         },
         {
-          "id": "research-lookup",
-          "root": "vibe",
-          "path": "research-lookup/SKILL.md",
-          "availability": "dormant"
+          "name": "microsoftLearn",
+          "kind": "MCP",
+          "purpose": "Verify Windows and Microsoft integration requirements."
         }
       ]
     },
     {
       "id": "video",
-      "label": "Video and HyperFrames",
-      "description": "Optional dormant video tooling. Load only reviewed instructions for this task; do not reactivate global discovery or assume missing tools are installed.",
+      "label": "Video and audio",
+      "description": "Build a narrated walkthrough from fresh screen recordings, original animation and timed captions. Start with native audio and video review when available.",
       "optional": true,
       "skills": [
         {
-          "id": "hyperframes",
-          "root": "video",
-          "path": "hyperframes/SKILL.md",
-          "availability": "dormant"
+          "id": "video-production",
+          "root": "workflows",
+          "path": "video-production/SKILL.md",
+          "availability": "installed"
+        }
+      ],
+      "tools": [
+        {
+          "name": "playwright",
+          "kind": "MCP",
+          "purpose": "Record repeatable browser interactions and check the resulting page."
         },
         {
-          "id": "hyperframes-animation",
-          "root": "video",
-          "path": "hyperframes-animation/SKILL.md",
-          "availability": "dormant"
+          "name": "blender",
+          "kind": "MCP",
+          "purpose": "Use Blender Lab to inspect a scene, keyframe motion and render a proof in a separate file."
         },
         {
-          "id": "hyperframes-audio",
-          "root": "video",
-          "path": "hyperframes-audio/SKILL.md",
-          "availability": "dormant"
+          "name": "FFmpeg",
+          "kind": "Local",
+          "purpose": "Encode, mix, measure loudness and verify the exported movie."
         },
         {
-          "id": "hyperframes-cli",
-          "root": "video",
-          "path": "hyperframes-cli/SKILL.md",
-          "availability": "dormant"
+          "name": "Kokoro",
+          "kind": "Local",
+          "purpose": "Time narration against a locally synthesized voice track."
         },
         {
-          "id": "hyperframes-core",
-          "root": "video",
-          "path": "hyperframes-core/SKILL.md",
-          "availability": "dormant"
+          "name": "video-understanding",
+          "kind": "MCP",
+          "purpose": "Inspect timed frames and sound in hosts with Video Understanding. Use native review when available. Local file paths can upload media, so check permission first."
         },
         {
-          "id": "hyperframes-creative",
-          "root": "video",
-          "path": "hyperframes-creative/SKILL.md",
-          "availability": "dormant"
+          "name": "Remotion",
+          "kind": "Candidate",
+          "purpose": "Optional React composition skills for reusable timelines, preview and rendering."
         },
         {
-          "id": "hyperframes-keyframes",
-          "root": "video",
-          "path": "hyperframes-keyframes/SKILL.md",
-          "availability": "dormant"
+          "name": "HyperFrames",
+          "kind": "Candidate",
+          "purpose": "Optional HTML timeline and animation skills for a browser-based edit."
         },
         {
-          "id": "hyperframes-registry",
-          "root": "video",
-          "path": "hyperframes-registry/SKILL.md",
-          "availability": "dormant"
+          "name": "davinci-resolve-mcp",
+          "kind": "Candidate",
+          "purpose": "Community bridge for editing an existing Resolve timeline. Use a disposable project and review write access before connecting."
         },
         {
-          "id": "hyperframes-studio",
-          "root": "video",
-          "path": "hyperframes-studio/SKILL.md",
-          "availability": "dormant"
+          "name": "ElevenCreative",
+          "kind": "Candidate",
+          "purpose": "ElevenLabs MCP for narration, effects and music. Approve the script and credit limit before using the hosted service."
         },
         {
-          "id": "media-use",
-          "root": "video",
-          "path": "media-use/SKILL.md",
-          "availability": "dormant"
+          "name": "fal",
+          "kind": "Candidate",
+          "purpose": "Remote MCP for generated media inserts. Review model pricing, input rights and privacy before generating anything."
+        }
+      ]
+    },
+    {
+      "id": "modeling",
+      "label": "Blender and 3D modeling",
+      "description": "Build an editable scene, light a product shot or match a sculpt against measured references.",
+      "optional": true,
+      "tools": [
+        {
+          "name": "blender",
+          "kind": "MCP",
+          "purpose": "Use Blender Lab to inspect a scene, keyframe motion and render a proof in a separate file."
         },
         {
-          "id": "general-video",
-          "root": "video",
-          "path": "general-video/SKILL.md",
-          "availability": "dormant"
+          "name": "Blender-CLI",
+          "kind": "Local",
+          "purpose": "For longer renders, use a local background job and verify a numbered sequence."
+        },
+        {
+          "name": "Meshy",
+          "kind": "Candidate",
+          "purpose": "Optional remote MCP for generating 3D assets and textures. Confirm budget and approval for sending reference material before use."
+        }
+      ],
+      "skills": [
+        {
+          "id": "blender-animation",
+          "root": "workflows",
+          "path": "blender-animation/SKILL.md",
+          "availability": "installed"
+        },
+        {
+          "id": "blender-reference-sculpt",
+          "root": "agents",
+          "path": "blender-reference-sculpt/SKILL.md",
+          "availability": "installed"
         }
       ]
     }
@@ -343,7 +499,8 @@
       "documents",
       "design",
       "research",
-      "video"
+      "video",
+      "modeling"
     ],
     "openwhispr": [
       "core",
@@ -353,7 +510,8 @@
       "documents",
       "design",
       "research",
-      "video"
+      "video",
+      "modeling"
     ],
     "civil3d": [
       "core",
@@ -371,7 +529,8 @@
     ],
     "design": [
       "core",
-      "design"
+      "design",
+      "modeling"
     ],
     "research": [
       "core",
@@ -379,7 +538,17 @@
     ],
     "video": [
       "core",
-      "video"
+      "video",
+      "modeling"
+    ],
+    "modeling": [
+      "core",
+      "modeling"
+    ],
+    "coding": [
+      "core",
+      "engineering",
+      "mcp"
     ]
   }
 }

@@ -153,6 +153,26 @@ class InboxTests(unittest.TestCase):
                          accepted['memory_id'])
         self.assertEqual(box.capture(parse_claude(self.claude_session()), known=set())['reason'], 'already_reviewed')
 
+    def test_reviewed_episode_keeps_source_but_excludes_unrelated_session_content(self):
+        import argparse
+        with self.assertRaises(argparse.ArgumentTypeError):
+            inbox_module._reviewed_episode('null')
+        box = Inbox(self.root)
+        key = box.capture(parse_claude(self.claude_session()), known=set())['candidate_id']
+        original = box.show(key)['candidate']
+        note = 'Verified the selected lesson using the local test and source.'
+        episode = dict(problem='Ambiguous sender', action='Require one visible match', outcome='Duplicates refused')
+        with self.assertRaises(ValueError):
+            box.accept(key, 'Reviewer', note, title='Sender check', episode=dict(episode, extra='unrelated'))
+        self.assertEqual(box.show(key)['status'], 'pending')
+        result = box.accept(key, 'Reviewer', note, title='Sender check', episode=episode)
+        item = BrainStore(self.root).get(result['memory_id'])
+        self.assertEqual(item['episode'], episode)
+        self.assertEqual(item['content'], '\n'.join(episode.values()))
+        self.assertIn('session-1', item['source']['note'])
+        self.assertEqual(box.show(key)['candidate'], original)
+        self.assertNotIn('retry loop', item['content'])
+
     def test_rejected_sessions_and_fingerprints_are_not_offered_again(self):
         box = Inbox(self.root)
         captured = box.capture(parse_claude(self.claude_session()), known=set())

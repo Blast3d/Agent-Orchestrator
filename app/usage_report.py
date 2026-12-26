@@ -242,6 +242,10 @@ def _row(worker, summary, current):
               + escape(summary['blocking_text']) + '</small>')
     body = '<p class="why">' + escape(summary['sentence']) + '</p>'
     if summary['free_pct'] is not None:
+        # The allocation line below already states the available amount. Preserve
+        # the explanation only when it adds context such as a low allowance.
+        if summary['state'] == 'ready' and not worker.get('prefer_alternate'):
+            body = ''
         free, reserved = summary['free_pct'], summary['reserved_pct'] or 0
         numbers = [f'{summary["remaining_pct"]:g}% left in the last reading']
         if reserved:
@@ -274,8 +278,8 @@ def _row(worker, summary, current):
 
 STYLE = '''
 :root{--bg:var(--ws-bg);--panel:var(--ws-surface);--line:var(--ws-line);--text:var(--ws-text);--muted:var(--ws-muted);--accent:var(--ws-accent);--good:var(--ws-good);--good-bg:var(--ws-good-bg);--warn:var(--ws-warn);--warn-bg:var(--ws-warn-bg);--aging:var(--ws-aging);--aging-bg:var(--ws-aging-bg);--bad:var(--ws-bad);--bad-bg:var(--ws-bad-bg);--track:var(--ws-track);--chip:var(--ws-chip)}
-body{background:var(--bg);color:var(--text);font:16px/1.5 var(--ws-font);margin:0 auto;padding:32px 5vw 48px;max-width:1200px}body>.workspace-navigation{margin:0 0 24px}
-h1{font-size:36px;margin:0 0 12px}h2{font-size:22px;margin:32px 0 8px}p,small{color:var(--muted)}strong{color:var(--text)}a{color:var(--accent)}a:hover{text-decoration-thickness:2px}
+*{box-sizing:border-box}body{background:var(--bg);color:var(--text);font:15px/1.5 var(--ws-font);margin:0 auto;padding:18px 28px 48px;max-width:1500px;overflow-wrap:anywhere}
+h1{font-size:clamp(24px,3vw,30px);margin:0;letter-spacing:-.03em}h2{font-size:22px;margin:32px 0 8px}p,small{color:var(--muted)}strong{color:var(--text)}a{color:var(--accent)}a:hover{text-decoration-thickness:2px}
 a:focus-visible,summary:focus-visible{outline:3px solid var(--accent);outline-offset:3px;border-radius:2px}
 .readiness{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:baseline;justify-content:space-between;border:1px solid var(--line);background:var(--panel);border-radius:12px;padding:14px 18px;margin:18px 0 0}
 .readiness strong{font-size:17px}.readiness small{margin:0}
@@ -288,10 +292,40 @@ tbody th{min-width:140px;font-weight:650}small{display:block;margin-top:7px}.sta
 .blocking.blocked{color:var(--bad);font-weight:600}.why{color:var(--text);margin:0 0 6px}.numbers{margin:6px 0}.next{margin:10px 0 0;color:var(--text)}
 .warning{color:var(--warn)}.bar{display:flex;height:6px;max-width:320px;background:var(--track);border-radius:6px;margin-top:8px;overflow:hidden}
 .bar i{display:block;height:100%}.bar .free{background:var(--good)}.bar .reserved{background:repeating-linear-gradient(135deg,var(--warn) 0 4px,transparent 4px 7px)}
-details{margin-top:12px}summary{cursor:pointer;color:var(--muted)}details.technical>summary{font-size:14px}.raw{margin:10px 0 0;padding-left:20px;font-size:13px;color:var(--muted)}
+main details{margin-top:12px}summary{cursor:pointer;color:var(--muted)}details.technical>summary{font-size:14px}.raw{margin:10px 0 0;padding-left:20px;font-size:13px;color:var(--muted)}
 .table-wrap{overflow-x:auto}.tasks th,.tasks td{padding:12px 10px;font-size:14px}.task-review{margin-top:8px}
 @media(max-width:650px){body{padding:20px 16px 32px;font-size:15px}h1{font-size:28px}.bots,.bots thead,.bots tbody,.bots tr,.bots th,.bots td{display:block}.bots thead{display:none}
 .bots tr.bot-row{border:1px solid var(--line);border-radius:12px;background:var(--panel);margin:0 0 12px;padding:4px 0}.bots tbody th,.bots tbody td{border:0;padding:8px 14px}.status{min-width:0}.tasks th,.tasks td{padding:10px 8px;font-size:13px}}
+.usage-head,.usage-actions{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
+.usage-actions{font-size:13px}.usage-actions label{display:flex;align-items:center;gap:6px;cursor:pointer}
+.usage-actions input{width:16px;height:16px;margin:0;accent-color:var(--accent)}
+.usage-actions button{border-radius:8px;background:var(--panel);border:1px solid var(--ws-line-strong);color:var(--text);padding:8px 12px;font:inherit;font-weight:600;cursor:pointer}
+.usage-actions button[aria-pressed=true],.usage-actions button:hover{color:var(--accent);background:var(--ws-nav-current);border-color:var(--accent)}
+.usage-actions :focus-visible{outline:3px solid var(--ws-focus);outline-offset:2px}
+.usage-intro{margin:3px 0 0;font-size:14px}
+.readiness{margin-top:14px;border-left:4px solid var(--accent);padding:12px 16px}
+.readiness strong{font-size:15px}.readiness small{font-size:13px}
+.bots{background:var(--panel);border:1px solid var(--line);border-radius:12px;border-collapse:separate;border-spacing:0;margin:12px 0}
+.bots td,.bots th{padding:14px 18px}.bots tr:last-child td,.bots tr:last-child th{border-bottom:0}
+.bots tr[hidden]{display:none}.bots td.status{width:26%}.bots tbody th{width:20%}
+.bots td p{font-size:14px}.bots .why{font-weight:550}.bots .numbers{font-size:13px}
+.bots .next{color:var(--text)}.bots .next strong{color:var(--accent)}.bots .bar{height:7px;max-width:480px}
+.bots .blocking{margin-top:4px}.bots summary,.usage-rules summary{font-size:13px;font-weight:600;color:var(--accent)}
+.usage-rules{font-size:14px}.usage-rules summary{padding:6px 0}
+.task-review{margin-top:24px;border-top:1px solid var(--line)}.task-review h2{margin-top:18px}
+.task-review p{font-size:14px;margin:6px 0}.task-review .tasks{background:var(--panel)}
+@media(max-width:650px){
+ body{padding:12px 16px 32px}.usage-actions{width:100%;gap:8px;justify-content:start}
+ .bots{background:none;border:none}.bots td.status,.bots tbody th{width:auto;min-width:0}
+ .bots tbody th{padding:10px 14px 0;font-size:16px}.bots tbody td{padding:6px 14px 10px}.bots td.status{padding-bottom:0}
+ .bots .blocking{margin:0}.bots .numbers{margin-top:6px}.bots .age-chip{white-space:normal}
+ .task-review .tasks,.task-review .tasks :is(tbody,tr,td){display:block}
+ .task-review .tasks thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+ .task-review .tasks tr{padding:12px 14px;border-bottom:1px solid var(--line)}
+ .task-review .tasks td{padding:2px 0;border:0}.task-review .tasks td:first-child{font-weight:600}
+ .task-review .tasks td:nth-child(2),.task-review .tasks td:nth-child(3){display:inline;color:var(--muted)}
+ .task-review .tasks td:nth-child(3):before{content:' · '}
+}
 '''
 
 SCRIPT = r'''(function(){
@@ -301,7 +335,22 @@ function tick(){const now=Date.now()/1000;
 for(const chip of document.querySelectorAll('.age-chip[data-reading-at]')){const age=Math.max(0,Math.floor(now-Number(chip.dataset.readingAt)));chip.textContent=words(age);chip.className='age-chip '+cls(age);}
 for(const node of document.querySelectorAll('.age[data-observed]')){const age=Math.max(0,Math.floor(now-Number(node.dataset.observed)));node.textContent=age>=3600?Math.floor(age/3600)+'h '+Math.floor(age%3600/60)+'m':Math.floor(age/60)+'m '+age%60+'s';}
 const page=document.getElementById('page-age');if(page&&page.dataset.generated){const age=Math.max(0,Math.floor(now-Number(page.dataset.generated)));page.textContent=age<60?'under a minute ago':age<3600?Math.floor(age/60)+' min ago':Math.floor(age/3600)+' h ago';}}
-tick();setInterval(tick,10000);})();'''
+tick();setInterval(tick,10000);
+const held=document.getElementById('only-held'),auto=document.getElementById('usage-auto');
+held.hidden=!document.querySelector('.bot-row.held');
+held.addEventListener('click',()=>{
+  const active=held.getAttribute('aria-pressed')!=='true';
+  held.setAttribute('aria-pressed',String(active));
+  for(const row of document.querySelectorAll('.bot-row'))row.hidden=active&&!row.classList.contains('held');
+});
+document.getElementById('usage-reload').addEventListener('click',()=>location.reload());
+// Keep disclosures, filters, keyboard focus and text selection intact while reading.
+setInterval(()=>{
+  if(auto.checked&&!document.hidden&&!document.querySelector('details[open]')&&
+    held.getAttribute('aria-pressed')!=='true'&&document.activeElement===document.body&&
+    window.getSelection()?.isCollapsed)location.reload();
+},30000);
+})();'''
 
 
 def render_usage(report):
@@ -318,21 +367,24 @@ def render_usage(report):
             'Stale or missing readings alone do not block work; usage updates in the background.'
             if mode == 'advisory' else
             f'New work for a bot is held when {threshold:g}% or less is free, or when its reading is missing or stale.')
-    return ('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="refresh" content="30">'
+    return ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width,initial-scale=1"><title>Usage · Orchestrator</title>'
             '<style>' + THEME + STYLE + '</style></head><body><main>'
-            '<h1>Usage</h1><p><strong>Which bots can start new work now.</strong> '
-            'Each row says whether new work is blocked, how old its reading is, and what to do next. '
-            'Estimates are planning allowances, not measured consumption.</p><p>' + escape(rule) + '</p>'
+            '<header class="usage-head"><h1>Usage</h1><div class="usage-actions">'
+            '<button id="only-held" type="button" aria-pressed="false" hidden>Held only</button>'
+            '<label><input type="checkbox" id="usage-auto" checked>Auto-refresh</label>'
+            '<button id="usage-reload" type="button">Reload page</button></div></header>'
+            '<p class="usage-intro">Check which bots can start work. Allowances are estimates for planning.</p>'
             '<section class="readiness" aria-label="Bot readiness"><strong>' + escape(summary['headline'])
             + '</strong><small>Page data from ' + escape(_local(generated))
             + ' (<span id="page-age" data-generated="' + str(int(generated.timestamp())) + '">just now</span>) · '
             + str(report['active_reservations']) + ' active reservations</small></section>'
             '<table class="bots"><thead><tr><th scope="col">Bot</th><th scope="col">Can new work start?</th>'
             '<th scope="col">Allowance and next step</th></tr></thead><tbody>' + rows + '</tbody></table>'
-            '<p>Snapshot generated ' + escape(report['updated_at']) + '. Reading ages above show when usage was actually measured.</p>'
+            '<details class="usage-rules"><summary>How to read allowances and update times</summary>'
+            '<p>' + escape(rule) + '</p><p>Snapshot generated ' + escape(report['updated_at']) + '. Reading ages above show when usage was actually measured.</p>'
             '<p>Usage collects in the background on task dispatch, when status or the dashboard is read (at most every '
             'five minutes per provider), and every five minutes while the monitor runs. '
-            'This page reloads every 30 seconds. The orchestrator can read the same saved evidence with '
-            '<code>python orchestrator.py status</code>.</p></main>'
+            'Auto-refresh reloads this page every 30 seconds while idle. It pauses while you inspect details, filter or select text. '
+            'Read the same saved evidence with <code>python orchestrator.py status</code>.</p></details></main>'
             '<script>' + SCRIPT + '</script></html>')

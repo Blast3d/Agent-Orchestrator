@@ -65,6 +65,29 @@ class AdaptiveRecallTests(unittest.TestCase):
         self.assertEqual(result['retrieval']['semantic']['status'],'not_configured')
         self.assertEqual(result['retrieval']['provider_calls'],0)
 
+    def test_distinctive_title_beats_repeated_incidental_body_matches(self):
+        target = self.active('Survey camera calibration', 'Run a dry check first. ' * 10)
+        self.active('Campaign journal', 'Camera calibration report field. ' * 8)
+        result = self.search('field survey camera calibration report', strategy='keyword', jev=False)
+        self.assertEqual(result['results'][0]['id'], target['id'])
+        self.assertEqual(result['retrieval']['lexical_candidates'], 2)
+        self.assertEqual(result['retrieval']['quality'], 'weak')
+        self.assertEqual(result['retrieval']['provider_calls'], 0)
+
+    def test_complete_body_match_beats_partial_title(self):
+        self.active('Orchid buffer rotation', 'Start over.')
+        target = self.active('Incident notes', 'Refresh the orchid buffer rotation schedule.')
+        result = self.search('orchid buffer rotation schedule', strategy='keyword', jev=False)
+        self.assertEqual(result['results'][0]['id'], target['id'])
+        self.assertEqual(result['retrieval']['quality'], 'strong')
+
+    def test_literal_identifier_beats_equally_complete_title_alias(self):
+        self.active('USB device reset', 'Use the camera driver.')
+        target = self.active('Incident notes', 'Troubleshoot USBDeviceReset in the camera driver.')
+        result = self.search('USBDeviceReset camera driver', strategy='keyword', jev=False)
+        self.assertEqual(result['results'][0]['id'], target['id'])
+        self.assertEqual(result['retrieval']['quality'], 'strong')
+
     def test_relationship_query_adds_current_neighbor_keyword_mode_does_not(self):
         seed=self.active('Caller map','Caller map depends on shared library.')
         linked=self.active('Independent module','Stable shared routines.')

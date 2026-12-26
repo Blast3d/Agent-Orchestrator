@@ -16,20 +16,19 @@ from urllib.parse import parse_qs, urlsplit
 
 from brain_dashboard import DashboardHandler, DashboardServer
 from claude_models import require_model_allowed
-from coordinator_handoff import Coordinator
+from coordinator_handoff import Coordinator, FINISHED_RUN_STATUSES
 from coordinator_transfer import CLAUDE, HIDDEN, open_viewer
 from coordinator_interaction import (codex_interaction, codex_support,
                                      open_codex_conversation, transcript_source)
 from paths import ROOT
 from usage_guard import file_lock, write_json
 from start_usage_monitor import monitor_status, set_monitor_enabled
+from viewer_runs import ViewerRuns
 
 SERVICE = 'orchestrator-unified-workspace'
 UUID = re.compile(r'[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}')
 SHORT_ID = re.compile(r'[a-f0-9]{8}')
 MAX_HISTORY_BYTES = 512 * 1024
-# Run statuses that mean the lead has finished; anything else can still be current.
-FINISHED_RUN_STATUSES = {'completed', 'complete', 'closed', 'cancelled', 'canceled', 'abandoned', 'failed', 'archived'}
 CURRENT_SECONDS = 24 * 3600
 RECENT_SECONDS = 7 * 24 * 3600
 
@@ -191,9 +190,12 @@ class ViewerStore:
     def __init__(self, root, home=None, collector=None, opener=None, async_listing=True,
                  codex_opener=None, codex_capability=None, clock=None):
         self.root = Path(root).resolve()
+        self.run_locations = ViewerRuns(self.root, home)
         self.clock = clock or (lambda: datetime.now(timezone.utc))
         self.home = Path(home or Path.home()).resolve()
         self.collector = collector or self._collect
+        self._custom_collector = collector
+        self._project_store = None
         self.opener = opener or open_viewer
         self.codex_opener = codex_opener or open_codex_conversation
         self.codex_capability = codex_capability or (lambda: codex_support(self.home))
@@ -205,6 +207,8 @@ class ViewerStore:
         self._opened = {}
         self._collection_lock = threading.Lock()
         self._collecting = False
+        self._cli_cache = None
+        self._cli_checked = 0
         self.async_listing = async_listing
 
     def _collect(self):
@@ -251,36 +255,41 @@ class ViewerStore:
                         refreshing=self._collecting)
 
     def run_path(self, run_id):
-        if not isinstance(run_id, str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{0,159}', run_id):
-            raise ValueError('Choose a saved run from the viewer.')
-        return contained(self.root, self.root / '.orchestration' / run_id)
+        return self.run_locations.resolve(run_id)
+
+    def _read_state(self, path):
+        manifest = object_file(path / 'run.json')
+        if manifest.get('run_id') != path.name:
+            raise ValueError('The saved manifest belongs to another run.')
+        return Coordinator(path).read(), manifest
 
     def state(self, run_id):
-        path = self.run_path(run_id)
-        for filename in ('coordinator.json', 'run.json'):
-            object_file(contained(path, path / filename))
-        return Coordinator(path).read(), object_file(path / 'run.json')
+        return self._read_state(self.run_path(run_id))
 
     def runs(self):
-        parent = contained(self.root, self.root / '.orchestration')
         rows, errors = [], []
-        for path in parent.glob('*/coordinator.json'):
+        names = {entry.name for parent in self.run_locations.directories() if parent.is_dir()
+                 for entry in parent.iterdir() if entry.is_dir()}
+        names.update(path.name for path in self.run_locations.registered())
+        for name in sorted(names):
             try:
-                state, manifest = self.state(path.parent.name)
-                rows.append(self.summary(state, manifest))
+                path = self.run_path(name)
+                state, manifest = self._read_state(path)
+                rows.append(self.summary(state, manifest, path=path))
             except (OSError, ValueError, KeyError, TypeError):
-                errors.append({'id': path.parent.name, 'error': 'Saved coordinator state needs recovery.'})
+                errors.append({'id': name, 'error': 'Saved coordinator state needs recovery.'})
         rows.sort(key=lambda row: str(row.get('last_activity_at') or row.get('checkpoint_at') or ''), reverse=True)
         return {'runs': rows, 'errors': errors, 'checked_at': self.clock().isoformat(), 'model_calls': 0}
 
-    def summary(self, state, manifest):
+    def summary(self, state, manifest, *, path=None):
         from local_services import memory_projects
         from lead_selection import LEADS, lead_for_owner
         lead = lead_for_owner(state['owner'])
         # Last activity is the newest checkpoint or coordinator write, so an old
         # "planning" run no longer reads as live just because nobody closed it.
+        path = path or self.run_path(state['run_id'])
         times = [t for t in (parse_time(state.get('checkpoint_at')),
-                             modified_at(self.run_path(state['run_id']) / 'coordinator.json')) if t]
+                             modified_at(path / 'coordinator.json')) if t]
         last = max(times) if times else None
         run_status = manifest.get('status', 'unknown')
         group, experiment, idle_since = run_grouping(manifest, run_status, last, self.clock())
@@ -325,8 +334,8 @@ class ViewerStore:
         launch = handoff.get('launch', {})
         # Older handoffs did not save the model; they launched Fable explicitly.
         model = launch.get('model') or handoff.get('receiving_model') or 'claude-fable-5'
-        model_label = ('Opus' if model == 'opus' or str(model).startswith('claude-opus-')
-                       else 'Fable' if 'fable' in str(model).lower() else str(model))
+        model_label = next((family.title() for family in ('opus', 'sonnet', 'fable')
+                            if family in str(model).lower()), str(model))
         permission_error = None
         try:
             require_model_allowed(model)
@@ -344,7 +353,7 @@ class ViewerStore:
             matches = [row for row in rows if row['id'] == identifier]
         else:
             expected = launch.get('name') or (
-                ('Claude Opus coordinator ' if model_label == 'Opus' else 'Fable coordinator ')
+                ('Claude ' + model_label + ' coordinator ' if model_label in ('Opus', 'Sonnet') else 'Fable coordinator ')
                 + str(handoff.get('id', ''))[:8])
             matches = [row for row in rows if handoff.get('id') and row.get('name') == expected]
             if len(matches) == 1:
@@ -453,18 +462,49 @@ class ViewerStore:
             return None
         return path
 
+    def _provider_store(self, state):
+        # Claude listings, job cwd and transcript folders belong to the run
+        # workspace. Never reuse a cached listing from the application root.
+        workspace = self.run_path(state['run_id']).parent.parent
+        if workspace == self.root:
+            return self
+        with self._lock:
+            if self._project_store is None:
+                self._project_store = ViewerStore(workspace, home=self.home, collector=self._custom_collector,
+                    async_listing=self.async_listing, codex_capability=self.codex_capability, clock=self.clock)
+            return self._project_store
+
     def provider(self, state, force=False):
         from lead_selection import CODEX_LEADS, LEADS
         binding = self._binding(state)
         pending_codex = (state['status'] == 'handoff_ready'
                          and state.get('handoff', {}).get('to') in CODEX_LEADS)
-        if pending_codex:
+        target = state.get('handoff', {}).get('to') if state['status'] == 'handoff_ready' else state['owner']
+        if target in ('neon', 'carbon'):
+            model = LEADS[target]['model']
+            provider = {'name': 'Antigravity / ' + LEADS[target]['model_label'], 'format': 'antigravity',
+                        'status': 'awaiting claim' if state['status'] == 'handoff_ready' else 'checkpoint only',
+                        'state': 'unknown', 'session_id': None, 'background_id': None, 'checked_at': now(),
+                        'waiting_for': None, 'error': None, 'can_attach': False, 'history_available': False,
+                        'history_note': f'Continue this run in Antigravity with {model}.'}
+            active = state['status'] == 'active'
+            provider['interaction'] = {'kind': 'antigravity_lead', 'label': 'Open Antigravity lead',
+                                       'available': active, 'session_id': state['session'], 'background_id': None,
+                                       'reason': f'Open the {model} coordinator for this run.' if active
+                                       else 'The receiving Antigravity session must claim this handoff.'}
+        elif pending_codex:
             target = state['handoff']['to']
+            launch_status = state['handoff'].get('launch', {}).get('status')
+            model = state['handoff'].get('receiving_model') or LEADS[target]['model']
+            note = {
+                'launching': f'The launch intent for {model} is saved. Awaiting a launch receipt or claim.',
+                'submitted': f'The {model} console was opened. Awaiting its claim for this run.',
+                'uncertain': f'The {model} launch is uncertain. Check its console and claim status before recovery.',
+            }.get(launch_status, f'A Codex session running {model} must claim this handoff before it can coordinate.')
             provider = {'name': 'Codex / ' + LEADS[target]['label'], 'format': 'codex', 'status': 'awaiting claim',
                         'state': 'unknown', 'session_id': None, 'background_id': None, 'checked_at': now(),
                         'waiting_for': None, 'error': None, 'can_attach': False, 'history_available': False,
-                        'history_note': 'A Codex session running ' + str(state['handoff'].get('receiving_model') or LEADS[target]['model'])
-                                        + ' must claim this handoff before it can coordinate.'}
+                        'history_note': note}
         elif state['owner'] in CODEX_LEADS and state['status'] != 'handoff_ready':
             provider = {'name': 'Codex / ' + LEADS[state['owner']]['label'], 'format': 'codex', 'status': 'checkpoint only', 'state': 'unknown',
                         'session_id': binding.get('session_id') if binding.get('provider') == 'codex' else None,
@@ -501,23 +541,104 @@ class ViewerStore:
             provider['history_note'] += ' No saved transcript is mapped to this coordinator session.'
         return provider
 
+    def _helper_teams(self, run_id):
+        """Read-only summary of helper-team runs recorded inside this run folder."""
+        folder = self.run_path(run_id) / 'helper-teams'
+        if not folder.is_dir():
+            return []
+        teams = []
+        try:
+            children = sorted((entry for entry in folder.iterdir() if entry.is_dir()),
+                              key=lambda p: p.stat().st_mtime, reverse=True)[:20]
+        except OSError:
+            return []
+        for entry in children:
+            try:
+                contained(folder, entry)
+            except ValueError:
+                continue
+            status_data = plan_data = result_data = {}
+            for name in ('status.json', 'plan.json', 'team-result.json'):
+                path = entry / name
+                if path.is_file():
+                    try:
+                        parsed = object_file(contained(entry, path), maximum=65536)
+                    except (OSError, ValueError):
+                        continue
+                    if name == 'status.json':
+                        status_data = parsed
+                    elif name == 'plan.json':
+                        plan_data = parsed
+                    else:
+                        result_data = parsed
+            jobs = []
+            for job in (result_data.get('jobs') or [])[:24]:
+                if isinstance(job, dict):
+                    jobs.append({
+                        'stage': str(job.get('stage') or ''),
+                        'worker': str(job.get('worker') or ''),
+                        'job_id': str(job.get('job_id') or ''),
+                        'requested_model': job.get('requested_model'),
+                        'observed_model': job.get('observed_model'),
+                    })
+            response_text = result_data.get('response') if isinstance(result_data.get('response'), str) else ''
+            teams.append({
+                'plan': str(status_data.get('plan') or plan_data.get('id') or entry.name),
+                'status': str(status_data.get('status') or ('awaiting_review' if result_data else 'planned')),
+                'parent': str(plan_data.get('parent') or ''),
+                'children_count': len(plan_data.get('children') or []) if isinstance(plan_data.get('children'), list) else 0,
+                'selected_count': len(plan_data['selected_children']) if isinstance(plan_data.get('selected_children'), list) else None,
+                'review_status': result_data.get('review_status'),
+                'reason': str(status_data.get('reason') or '')[:300],
+                'jobs': jobs,
+                'response_preview': response_text[:400],
+            })
+        return teams
+
+    def cli_updates(self, force=False):
+        """Cached zero-model-call worker CLI version status (omits host paths)."""
+        with self._lock:
+            if not force and self._cli_cache is not None and time.monotonic() - self._cli_checked < 120:
+                return dict(self._cli_cache)
+        import cli_updates as updates_mod
+        raw = updates_mod.status(root=self.root)
+        cleaned = {}
+        for name, info in (raw.get('clis') or {}).items():
+            if not isinstance(info, dict):
+                continue
+            cleaned[name] = {
+                'installed': bool(info.get('installed')),
+                'version': info.get('version'),
+                'verified_version': info.get('verified_version'),
+                'state': info.get('state', 'unknown'),
+                'action': info.get('action', ''),
+            }
+        result = {'clis': cleaned, 'checked_at': now(), 'model_calls': 0}
+        with self._lock:
+            self._cli_cache = result
+            self._cli_checked = time.monotonic()
+        return dict(result)
+
     def detail(self, run_id):
-        state, manifest = self.state(run_id)
+        path = self.run_path(run_id)
+        state, manifest = self._read_state(path)
         from task_activity import snapshot
-        summary = self.summary(state, manifest)
-        provider = self.provider(state)
+        summary = self.summary(state, manifest, path=path)
+        provider = self._provider_store(state).provider(state)
         # "Lead last active" is the newest saved sign of lead work, never the viewer's poll time.
         signs = [(t, source) for t, source in ((parse_time(state.get('checkpoint_at')), 'checkpoint'),
                                                (parse_time(provider.get('history_updated_at')), 'conversation')) if t]
         at, source = max(signs) if signs else (None, None)
         return dict(summary, checkpoint=state['checkpoint'], provider=provider,
                     lead_activity={'at': at.isoformat() if at else None, 'source': source},
-                    activity=snapshot(self.root, run_id, home=self.home))
+                    activity=snapshot(self.root, run_id, home=self.home),
+                    helper_teams=self._helper_teams(run_id))
 
     def history(self, run_id, before=None):
         state, _ = self.state(run_id)
-        provider = self.provider(state)
-        path = self._transcript(provider)
+        store = self._provider_store(state)
+        provider = store.provider(state)
+        path = store._transcript(provider)
         if not path:
             return {'available': False, 'messages': [], 'before': None, 'has_more': False,
                     'notice': provider['history_note'], 'revision': ''}
@@ -565,7 +686,7 @@ class ViewerStore:
         # The same lock protects a lead claim, so a stale tab cannot open the wrong lead.
         with file_lock(coordinator.lock):
             state = coordinator.read()
-            provider = self.provider(state, force=True)
+            provider = self._provider_store(state).provider(state, force=True)
             if (request['session'] != state['session'] or type(request['generation']) is not int
                     or request['generation'] != state['generation']
                     or request['background_id'] != provider.get('background_id') or not provider['can_attach']):
@@ -574,7 +695,7 @@ class ViewerStore:
             with self._lock:
                 if time.monotonic() - self._opened.get(identifier, -100) < 3:
                     return {'ok': True, 'status': 'already opened'}
-                outcome = self.opener(CLAUDE, identifier, self.root, worker_environment())
+                outcome = self.opener(CLAUDE, identifier, coordinator.workspace, worker_environment())
                 if outcome != 'opened':
                     raise ValueError('An interactive console could not be opened on this platform.')
                 self._opened[identifier] = time.monotonic()
@@ -587,12 +708,21 @@ class ViewerStore:
         if not isinstance(request, dict) or set(request) != fields:
             raise ValueError('Select the current coordinator before opening its conversation.')
         coordinator = Coordinator(self.run_path(request['run']))
+        if request['kind'] == 'antigravity_lead':
+            from antigravity_lead import open_active
+            state = coordinator.read()
+            if (state['owner'] not in ('neon', 'carbon') or request['background_id'] is not None
+                    or request['session_id'] != request['session'] or type(request['generation']) is not int):
+                raise ValueError('Select the current Antigravity lead.')
+            launched = open_active(coordinator.run, (state['owner'], request['session'], request['generation']))
+            return {'ok': True, 'status': launched['status'], 'kind': request['kind'], 'model': launched['model']}
         with file_lock(coordinator.lock):
             state = coordinator.read()
             if (request['session'] != state['session'] or type(request['generation']) is not int
                     or request['generation'] != state['generation']):
                 raise ValueError('The coordinator changed. Refresh before opening its conversation.')
-            provider = self.provider(state, force=True)
+            store = self._provider_store(state)
+            provider = store.provider(state, force=True)
             interaction = provider['interaction']
             if not interaction['available']:
                 raise ValueError(interaction['reason'])
@@ -603,9 +733,9 @@ class ViewerStore:
                 if time.monotonic() - self._opened.get(key, -100) < 3:
                     return {'ok': True, 'status': 'already opened', 'kind': interaction['kind'], 'model_calls': 0}
                 if interaction['kind'] == 'codex_conversation':
-                    outcome = self.codex_opener(interaction['session_id'], self._codex_support)
+                    outcome = self.codex_opener(interaction['session_id'], store._codex_support)
                 elif interaction['kind'] == 'claude_console':
-                    outcome = self.opener(CLAUDE, interaction['background_id'], self.root, worker_environment())
+                    outcome = self.opener(CLAUDE, interaction['background_id'], coordinator.workspace, worker_environment())
                 else:
                     raise ValueError('This provider does not support a verified interaction action.')
                 if outcome != 'opened':
@@ -622,7 +752,8 @@ class ViewerServer(DashboardServer):
         self.page_id = 'viewer'
         self.store = store or ViewerStore(root)
         from run_operations import RunOperations
-        self.operations = RunOperations(self.root, voice_path=voice_path)
+        self.operations = RunOperations(self.root, voice_path=voice_path,
+                                        run_locations=getattr(self.store, 'run_locations', None))
 
 
 class ViewerHandler(DashboardHandler):
@@ -656,9 +787,9 @@ class ViewerHandler(DashboardHandler):
     def do_GET(self):
         route = self.path.partition('?')[0]
         if (route in ('/memory', '/skills', '/jev', '/api/status', '/api/snapshot', '/api/graph',
-                      '/api/memories', '/api/changes', '/api/usage', '/api/use',
-                      '/api/source-check', '/api/source-tasks')
-                or route.startswith(('/api/memories/', '/api/skills/', '/api/jev/'))):
+                      '/api/memories', '/api/changes', '/api/usage', '/api/use', '/api/usefulness', '/api/suggestions',
+                      '/api/source-check', '/api/source-tasks', '/api/inbox', '/api/curator', '/api/tasks')
+                or route.startswith(('/api/memories/', '/api/skills/', '/api/jev/', '/api/inbox/', '/api/tasks/'))):
             return super().do_GET()
         if not self._gate(): return
         address = urlsplit(self.path)
@@ -696,6 +827,9 @@ class ViewerHandler(DashboardHandler):
             if address.path == '/api/automatic-startup' and not address.query:
                 from automatic_startup import describe
                 return self._reply(200, describe())
+            if address.path == '/api/routing/policy' and not address.query:
+                from adaptive_routing import describe_policy
+                return self._reply(200, describe_policy(self.server.root))
             if address.path == '/api/team-mix':
                 import team_mix
                 params = parse_qs(address.query, max_num_fields=1, keep_blank_values=True)
@@ -705,6 +839,14 @@ class ViewerHandler(DashboardHandler):
                 return self._reply(200, team_mix.describe(run_dir))
             if address.path == '/api/readiness' and not address.query:
                 return self._reply(200, self.server.store.readiness())
+            if address.path == '/api/cli-updates':
+                params = parse_qs(address.query, max_num_fields=1, keep_blank_values=True)
+                if set(params) - {'refresh'} or any(len(v) != 1 for v in params.values()):
+                    raise ValueError('Invalid CLI update query.')
+                refresh_val = params.get('refresh', ['0'])[0]
+                if refresh_val not in ('0', '1'):
+                    raise ValueError('Invalid CLI update refresh option.')
+                return self._reply(200, self.server.store.cli_updates(force=refresh_val == '1'))
             if address.path == '/api/operator':
                 params = parse_qs(address.query, max_num_fields=1, keep_blank_values=True)
                 if set(params) != {'run'} or len(params['run']) != 1:
@@ -779,11 +921,15 @@ class ViewerHandler(DashboardHandler):
 
     def do_POST(self):
         if (self.path in ('/api/search', '/api/memories', '/api/approve', '/api/forget',
-                          '/api/supersede', '/api/relate', '/api/links', '/api/feedback',
-                          '/api/jev/workflow', '/api/context') or self.path.startswith('/api/skills/')):
+                          '/api/supersede', '/api/relate', '/api/links', '/api/feedback', '/api/usefulness', '/api/suggestions',
+                          '/api/jev/workflow', '/api/context',
+                          '/api/inbox/scan-codex', '/api/inbox/accept', '/api/inbox/reject')
+                or self.path.startswith('/api/skills/')):
             return super().do_POST()
         if not self._gate(mutation=True): return
-        if self.path not in ('/api/attach', '/api/interact', '/api/usage-monitor', '/api/automatic-startup', '/api/lead', '/api/team-mix', '/api/checklist', '/api/task-review', '/api/voice-attach'):
+        if self.path not in ('/api/attach', '/api/interact', '/api/usage-monitor', '/api/automatic-startup',
+                             '/api/lead', '/api/team-mix', '/api/checklist', '/api/task-review',
+                             '/api/voice-attach', '/api/routing/policy', '/api/routing/preview'):
             return self._error(404, 'This action is not available.')
         try:
             body = self._body()
@@ -805,13 +951,26 @@ class ViewerHandler(DashboardHandler):
                     from automatic_startup import set_enabled
                     value = set_enabled(body['enabled'])
                 elif self.path == '/api/lead':
-                    if (not isinstance(body, dict) or set(body) != {'lead'}
-                            or body['lead'] not in ('claude', 'astra', 'sol')):
-                        raise ValueError('Choose Claude, ASTRA or Sol as the lead orchestrator.')
-                    from lead_selection import select_lead
-                    value = select_lead(body['lead'])
+                    from lead_selection import LEADS, select_lead
+                    if (not isinstance(body, dict) or set(body) not in ({'lead'}, {'lead', 'model'})
+                            or not isinstance(body['lead'], str) or body['lead'] not in LEADS
+                            or not isinstance(body.get('model', ''), str)):
+                        raise ValueError('Choose a registered lead orchestrator.')
+                    value = select_lead(body.pop('lead'), **body)
                 elif self.path == '/api/team-mix':
                     value = self._team_mix(body)
+                elif self.path == '/api/routing/policy':
+                    from adaptive_routing import set_policy
+                    if not isinstance(body, dict):
+                        raise ValueError('Routing policy must be an object')
+                    value = set_policy(self.server.root, body)
+                elif self.path == '/api/routing/preview':
+                    from adaptive_routing import preview
+                    if not isinstance(body, dict) or set(body) - {'objective', 'profile', 'run'}:
+                        raise ValueError('Choose a task description and optional profile and run')
+                    run_dir = self.server.store.run_path(body['run']) if 'run' in body else None
+                    value = preview(self.server.root, body.get('objective'),
+                                    profile=body.get('profile'), run_dir=run_dir)
                 elif self.path == '/api/interact':
                     value = self.server.store.interact(body)
                 else:

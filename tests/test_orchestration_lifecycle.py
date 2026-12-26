@@ -218,6 +218,26 @@ class LifecycleTests(unittest.TestCase):
             with patch('orchestration_lifecycle.ProjectLibrary', side_effect=AssertionError('No invalid views')):
                 self.held(self.close(), 'contribution_audit')
 
+    def test_adaptive_outcomes_are_saved_only_after_verified_closeout(self):
+        from adaptive_routing import RUN_RECEIPT
+        from routing_outcomes import summary
+        write_json(self.run / RUN_RECEIPT, {'enabled': True, 'profile': 'coding'})
+        binding = {'run_path': str(self.run)}
+        self.task(model='claude-opus-5-5', orchestration_startup=binding)
+        self.task(worker='grok', model='grok-4.6-build', orchestration_startup=binding)
+        self.audit(empty=True)
+        self.held(self.close(), 'contribution_audit')
+        self.assertEqual(summary(self.root, 'coding')['families']['Anthropic']['accepted'], 0)
+        self.audit()
+        for _ in range(2):
+            result = self.close()
+            self.assertEqual(result['status'], 'completed', result)
+            self.assertEqual(result['routing_outcomes']['stored'], 2)
+            cohorts = summary(self.root, 'coding')['families']
+            self.assertEqual(cohorts['Anthropic']['accepted'], 1)
+            self.assertEqual(cohorts['xAI']['accepted'], 1)
+            self.assertIsNone(cohorts['Anthropic']['quality'])
+
     def test_final_report_notification_requires_verified_closeout_and_deduplicates(self):
         from completion_notifications import Notifications
         from unittest.mock import Mock

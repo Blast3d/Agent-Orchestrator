@@ -24,7 +24,7 @@ PARTIES = ('relay', 'lead', 'user')
 ROUTES = {'relay': ('lead', 'user'), 'lead': ('relay',), 'user': ('relay',)}
 KINDS = ('note', 'question', 'request', 'handoff', 'reply')
 CLIENT_REF = re.compile(r'^[A-Za-z0-9_-]{8,128}$')
-LEADS = ('claude', 'astra', 'sol')
+from lead_selection import LEADS
 MAX_SUBJECT = 200
 MAX_BODY = 16 * 1024
 MAX_MAILBOX_BYTES = 5 * 1024 * 1024

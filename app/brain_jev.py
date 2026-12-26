@@ -307,29 +307,58 @@ def _aggregate(batches):
     return metadata
 
 
-def _graph_current(con, kept):
+def _graph_current(con, kept, direct_seed=None):
     """Keep graph evidence only when a live path reaches a retained local seed."""
     ids = {item['id'] for item in kept}
     adjacency = {key: set() for key in ids}
     at = now()
-    for key in ids:
-        for edge in con.execute("""SELECT source_id,target_id FROM relations
-                WHERE (source_id=? OR target_id=?) AND relation!='supersedes'
-                AND valid_from<=? AND (valid_to IS NULL OR valid_to>?)
-                ORDER BY id LIMIT 40""", (key, key, at, at)):
+    for key in ids if direct_seed is None else ids & {direct_seed['id']}:
+        if direct_seed is not None:
+            from brain_recall import direct_edges
+            edges = direct_edges(con, key, direct_seed['project_id'], direct_seed['user_id'], at)
+        else:
+            edges = con.execute("""SELECT source_id,target_id FROM relations
+                    WHERE (source_id=? OR target_id=?) AND relation!='supersedes'
+                    AND valid_from<=? AND (valid_to IS NULL OR valid_to>?)
+                    ORDER BY id LIMIT 40""", (key, key, at, at))
+        for edge in edges:
             other = edge['target_id'] if edge['source_id'] == key else edge['source_id']
             if other in ids:
                 adjacency[key].add(other)
+                if direct_seed is not None:
+                    adjacency[other].add(key)
     reachable = {item['id'] for item in kept if item.get('retrieval_method') != 'graph'}
-    for _ in range(2):
+    for _ in range(1 if direct_seed is not None else 2):
         reachable |= {other for key in list(reachable) for other in adjacency[key]}
     kept = [item for item in kept if item['id'] in reachable]
     retained_ids = {item['id'] for item in kept}
     for item in kept:
         item['related_ids'] = sorted(adjacency[item['id']] & retained_ids)
         if item.get('retrieval_method') == 'graph':
-            item['reason'] = 'Related to current recalled memories; relationship revalidated after Jev.'
+            item['reason'] = 'Related to current recalled memories. Relationship revalidated.'
     return kept
+
+
+def _ranking_enabled(config, project):
+    return (config.get('status') == 'ready' and config.get('key_present')
+            and project in config.get('authorized_projects', [])
+            and 'memory_rank' in config.get('purposes', []))
+
+
+def record_local_skip(store, project, retrieval, returned):
+    """Save a zero-call decision in the original trace, only for configured ranking."""
+    config = jev_openrouter.load_config(store.root)
+    if not _ranking_enabled(config, project):
+        return
+    count = min(retrieval['candidate_count'], retrieval['budget']['candidate_limit'])
+    retrieval['timings_ms']['jev'] = 0.0
+    retrieval['jev'] = dict(status='skipped',
+        reason='One complete, unambiguous local match. Kept local order.',
+        profile=retrieval['profile'], purpose='memory_rank', ordering_policy='local_direct',
+        applied=False, fallback=False, order_changed=False, promoted_count=0,
+        candidate_count=count, returned_count=returned, requested_candidate_count=0,
+        scored_candidate_count=0, not_scored_candidate_count=count, batch_count=0,
+        provider_calls=0, elapsed_ms=0.0, cost_usd=0, input_tokens=0, output_tokens=0)
 
 
 def maybe_rank(store, result, *, max_chars=8000, record_trace=True, profile='general',
@@ -338,15 +367,14 @@ def maybe_rank(store, result, *, max_chars=8000, record_trace=True, profile='gen
     if shape is not None and shape not in SHAPES:
         raise ValueError('Select the rubric or choice Jev ranking shape')
     config = jev_openrouter.load_config(store.root)
-    if (config.get('status') != 'ready' or not config.get('key_present')
-            or result['project_id'] not in config.get('authorized_projects', [])
-            or 'memory_rank' not in config.get('purposes', [])
+    if (not _ranking_enabled(config, result['project_id'])
             or not (candidate_pool if candidate_pool is not None else result['results'])):
         return result
     started = time.perf_counter()
     baseline_omitted = list(result.get('context_omitted_ids', []))
     snapshots = {}
     pool = (candidate_pool if candidate_pool is not None else result['results'])[:MAX_POOL_CANDIDATES]
+    direct_seed = pool[0] if result['retrieval'].get('graph_policy') == 'direct' else None
     request_limit = 1 if len(pool) <= MAX_CANDIDATES else MAX_BATCHES
     limit = max(1, min(int(limit), MAX_RESULTS))
     max_chars = max(256, min(int(max_chars), MAX_CONTEXT_CHARS))
@@ -368,6 +396,8 @@ def maybe_rank(store, result, *, max_chars=8000, record_trace=True, profile='gen
                 continue
             snapshots[item['id']] = _snapshot(row)
             candidates.append(dict(item))
+        if direct_seed is not None:
+            candidates = _graph_current(con, candidates, direct_seed)
     enriched = 'memory_passage_review' in config.get('purposes', [])
     purpose = 'memory_passage_review' if enriched else 'memory_rank'
     requested_shape = shape or config.get('memory_rank_shape', 'rubric')
@@ -464,7 +494,8 @@ def maybe_rank(store, result, *, max_chars=8000, record_trace=True, profile='gen
                 # Choice probabilities carry order only, never an absolute grade.
                 item['jev_choice_probability' if shape == 'choice' else 'jev_score'] = scores[item['id']]
             kept.append(item)
-        kept = _graph_current(con, kept)
+        if result['retrieval'].get('graph_hops'):
+            kept = _graph_current(con, kept, direct_seed)
         current_ids = {item['id'] for item in kept}
         metadata['revalidated_candidate_count'] = len(kept)
         eligible = [item for item in kept if item['id'] in scores]

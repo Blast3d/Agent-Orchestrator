@@ -3,7 +3,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
 """Regression checks for quota orientation, incomplete displays and freshness."""
 import unittest
-from quota_tui import parse_grok_screen, parse_claude_screen
+from quota_tui import claude_setup_required, parse_grok_screen, parse_claude_screen
 
 
 def screen(used=0):
@@ -52,6 +52,17 @@ def claude_screen():
 
 
 class ClaudeQuotaParserTests(unittest.TestCase):
+    def test_future_login_expiry_warning_does_not_block_usage(self):
+        reminder = 'warning: Your login expires in 3 days \xb7 run /login to renew'
+        self.assertFalse(claude_setup_required('Claude Code v2.1.288\n' + reminder))
+        self.assertTrue(claude_setup_required(reminder + '\nSelect login method:'))
+        self.assertTrue(claude_setup_required('Warning: Your login expired. Run /login to renew.'))
+        self.assertTrue(claude_setup_required(reminder.replace('3 days', '0 days')))
+
+    def test_login_warning_is_setup_failure(self):
+        self.assertTrue(claude_setup_required('Claude Code v2.1.288\nWarning: Login required. Run /login to continue.'))
+        self.assertFalse(claude_setup_required(claude_screen() + 'Run /login from a separate session if needed.'))
+
     def test_new_analytics_cache_tip_does_not_make_fresh_bars_look_cached(self):
         tip = 'Longer sessions are more expensive even when cached. /compact mid-task, /clear when switching to new tasks.\n'
         display = claude_screen() + "What's contributing to your limits usage?\n" + tip

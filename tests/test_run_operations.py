@@ -41,6 +41,13 @@ class OperatorTests(unittest.TestCase):
         self.tasks.save(row['job_id'], row)
         return row
 
+    def test_detail_scans_the_task_store_once_for_any_number_of_tasks(self):
+        jobs = {self.task()['job_id'] for _ in range(4)}
+        with patch.object(self.operations, 'jobs', wraps=self.operations.jobs) as scan:
+            detail = self.operations.detail(self.run.name)
+        self.assertEqual({row['job_id'] for row in detail['tasks']}, jobs)
+        self.assertEqual(scan.call_count, 1)
+
     def test_coverage_canonical_family_not_actor_labels(self):
         row = self.task()
         ledger = task_ledger(row)

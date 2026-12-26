@@ -15,7 +15,7 @@ function memoryContent(memory) {
   outer.append(el('div', 'detail-content', content.slice(0, offset)));
   const panel = section('Task time and usage');
   panel.setAttribute('aria-label', 'Task time and usage');
-  panel.append(el('p', 'smalltext muted', 'Wall time includes waiting. These are measurements from this task, not a prediction.'));
+  panel.append(el('p', 'smalltext muted', 'Wall time includes waiting. Values below describe this task only.'));
   const metrics = el('dl', 'metadata');
   const format = new Intl.NumberFormat(undefined, { maximumFractionDigits: 3 });
   const known = v => typeof v === 'number' && Number.isFinite(v) && v >= 0;
@@ -37,7 +37,7 @@ function memoryContent(memory) {
     ['Models', models.length ? models.join(', ') : 'Not recorded']
   ];
   for (const [name, text] of rows) metrics.append(el('dt', '', name), el('dd', '', text));
-  panel.append(metrics, el('p', 'smalltext muted', 'Reported cost is not an invoice. Supplied memories were included in requested input; this does not prove the model used them.'));
+  panel.append(metrics, el('p', 'smalltext muted', 'Reported costs may differ from the final bill. Supplied memories were included in the request. Model use remains unknown.'));
   outer.append(panel);
   return outer;
 }

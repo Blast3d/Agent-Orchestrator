@@ -52,14 +52,20 @@ def recall_plan(args):
         policy = 'task_label'
     else:
         policy, query = 'unscoped', None
+    force_jev = getattr(args, 'memory_jev', False)
+    if type(force_jev) is not bool or (force_jev and query is None):
+        raise ValueError('--memory-jev needs an enabled project-scoped lookup')
     return {'policy': policy, 'query': query, 'enabled': query is not None,
-            'project_id': project, 'user_id': 'local', 'profile': profile, 'budget': budget}
+            'project_id': project, 'user_id': 'local', 'profile': profile, 'budget': budget,
+            'force_jev': force_jev}
 
 
 def contract_fields(plan):
     fields = {'memory_policy': plan['policy']}
     if plan['enabled']:
         fields['memory_query'] = plan['query']
+        if plan.get('force_jev'):
+            fields['memory_jev'] = True
     if plan.get('profile', 'general') != 'general':
         fields['memory_profile'] = plan['profile']
     if plan['enabled'] and plan.get('budget', {}).get('depth', 'compact') != 'compact':

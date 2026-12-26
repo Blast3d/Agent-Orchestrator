@@ -1,0 +1,162 @@
+[
+  {
+    "anchor": {
+      "title": "RetryBackoffPolicy stalls",
+      "content": "RetryBackoffPolicy waits forever after the third timeout on invoice export."
+    },
+    "positive": {
+      "title": "retry_backoff_policy hang",
+      "content": "The retry_backoff_policy still hangs after the third timeout on invoice export."
+    },
+    "decoy": {
+      "title": "Retry invoice template",
+      "content": "Designers rewrote the invoice export PDF template for seasonal branding."
+    },
+    "relation": "duplicate",
+    "cross": false
+  },
+  {
+    "anchor": {
+      "title": "QueueDrainJob skipped unpaid tickets",
+      "content": "QueueDrainJob skipped unpaid tickets after the midnight cutover."
+    },
+    "positive": {
+      "title": "Queue drain skip repeats",
+      "content": "QueueDrainJob skipped unpaid tickets after the midnight cutover again."
+    },
+    "decoy": {
+      "title": "Queue concert tickets",
+      "content": "Marketing queued concert tickets for the midnight livestream."
+    },
+    "relation": "duplicate",
+    "cross": false
+  },
+  {
+    "anchor": {
+      "title": "Schema v4.2 allows null owner",
+      "content": "Release 4.2 documents that owner_id may be null on the asset row."
+    },
+    "positive": {
+      "title": "Schema v4.2 forbids null owner",
+      "content": "Release 4.2 rejects any asset row whose owner_id is null."
+    },
+    "decoy": {
+      "title": "Owner null in comments",
+      "content": "Forum comments allow a null owner display name."
+    },
+    "relation": "contradicts",
+    "cross": false
+  },
+  {
+    "anchor": {
+      "title": "HealthProbe v1.8 is green",
+      "content": "Version 1.8 of HealthProbe reports the billing shard as healthy."
+    },
+    "positive": {
+      "title": "HealthProbe v1.8 is red",
+      "content": "Version 1.8 of HealthProbe marks the billing shard as down."
+    },
+    "decoy": {
+      "title": "Healthy billing copy",
+      "content": "Writers drafted a healthy billing FAQ for the help center."
+    },
+    "relation": "contradicts",
+    "cross": false
+  },
+  {
+    "anchor": {
+      "title": "Accepted review: LogRotationService prune",
+      "content": "LogRotationService now deletes rotated files after seven days and frees disk."
+    },
+    "positive": {
+      "title": "LogRotationService fills disk",
+      "content": "LogRotationService never deletes rotated files so the disk fills overnight."
+    },
+    "decoy": {
+      "title": "Log a rotation party",
+      "content": "Facilities logged a staff rotation party on the shared calendar."
+    },
+    "relation": "solves",
+    "cross": false
+  },
+  {
+    "anchor": {
+      "title": "FeatureFlagStore stale",
+      "content": "FeatureFlagStore served a stale kill-switch for the checkout lane."
+    },
+    "positive": {
+      "title": "feature_flag_store cache note",
+      "content": "A sister catalog app warns that feature_flag_store can serve a stale kill-switch after deploy."
+    },
+    "decoy": {
+      "title": "Feature a flag storefront",
+      "content": "Retail merchandising featured a flag storefront for holiday checkout."
+    },
+    "relation": "supports",
+    "cross": true
+  },
+  {
+    "anchor": {
+      "title": "WebhookRetryWorker blocked",
+      "content": "WebhookRetryWorker cannot fire until the shared signing key rotates."
+    },
+    "positive": {
+      "title": "Signing key rotation window",
+      "content": "The identity service publishes the signing key rotation window used by WebhookRetryWorker."
+    },
+    "decoy": {
+      "title": "Webhook marketing copy",
+      "content": "Copywriters drafted webhook marketing copy for the partner portal."
+    },
+    "relation": "depends_on",
+    "cross": true
+  },
+  {
+    "anchor": {
+      "title": "SessionExpiryGuard drift",
+      "content": "SessionExpiryGuard drifted fifteen minutes on the mobile token clock."
+    },
+    "positive": {
+      "title": "Accepted review: Session clock skew",
+      "content": "Payments noted SessionExpiryGuard clock drift of fifteen minutes on mobile tokens."
+    },
+    "decoy": {
+      "title": "Session guitar expiry",
+      "content": "The music shop listed a session guitar with an expiry-date sale sticker."
+    },
+    "relation": "related_to",
+    "cross": true
+  },
+  {
+    "anchor": {
+      "title": "Search alias lock order",
+      "content": "The search platform documented a lock order that stops IndexRebuildTask deadlocks on a shared alias."
+    },
+    "positive": {
+      "title": "IndexRebuildTask deadlocks",
+      "content": "IndexRebuildTask deadlocks when two catalogs share the search alias."
+    },
+    "decoy": {
+      "title": "Index a rebuild brochure",
+      "content": "Design indexed a rebuild brochure in the print catalog."
+    },
+    "relation": "solves",
+    "cross": true
+  },
+  {
+    "anchor": {
+      "title": "MigrationLock timeout",
+      "content": "MigrationLock timed out while applying the ledger partition split."
+    },
+    "positive": {
+      "title": "Ledger partition lock budget",
+      "content": "The finance team found an insufficient MigrationLock budget can cause ledger partition timeouts."
+    },
+    "decoy": {
+      "title": "Lock the migration museum",
+      "content": "Facilities locked the migration museum exhibit overnight."
+    },
+    "relation": "supports",
+    "cross": true
+  }
+]

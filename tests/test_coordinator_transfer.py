@@ -14,7 +14,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'app'))
 from coordinator_handoff import Coordinator
-from coordinator_transfer import background_id, launch_command, launch_fable, transfer
+from coordinator_transfer import background_id, codex_command, launch_codex, launch_command, launch_fable, transfer
 from init_run import create_run
 from usage_guard import Guard, stamp
 
@@ -46,6 +46,18 @@ class LaunchViewerTests(unittest.TestCase):
         outcome = self.launch()
         self.assertEqual(outcome, {'status': 'submitted', 'exit_code': 0, 'background_id': '10dea955', 'viewer': 'opened'})
         self.assertEqual(self.opened, [('fake-claude.exe', '10dea955', Path('workspace'))])
+
+    def test_codex_console_uses_plan_environment_and_reports_submission(self):
+        command = ['codex.exe', '--model', 'gpt-6-astra', 'fixture']
+        private_env = dict(OPENAI_API_KEY='fixture', CODEX_API_KEY='fixture', CODEX_THREAD_ID='outgoing')
+        with patch.dict(os.environ, private_env), patch.object(subprocess, 'CREATE_NEW_CONSOLE', 16, create=True), \
+                patch('coordinator_transfer.subprocess.Popen', return_value=SimpleNamespace(pid=123)) as spawn:
+            receipt = launch_codex(command, Path('workspace'))
+        self.assertEqual(receipt, dict(status='submitted', pid=123, viewer='opened'))
+        self.assertEqual(spawn.call_args.args, (command,))
+        self.assertEqual(spawn.call_args.kwargs['creationflags'], 16)
+        self.assertEqual(spawn.call_args.kwargs['cwd'], Path('workspace'))
+        self.assertTrue(private_env.keys().isdisjoint(spawn.call_args.kwargs['env']))
 
     def test_failed_submission_never_opens_a_viewer(self):
         self.assertEqual(self.launch(returncode=1), {'status': 'uncertain', 'exit_code': 1})
@@ -103,7 +115,7 @@ class LaunchPermissionTests(unittest.TestCase):
 
     def command(self, record=None):
         (self.run / 'run.json').write_text(json.dumps(record or {}), encoding='utf-8')
-        return launch_command(self.coordinator, 'pinned-session', 'handoff-id', self.executable)
+        return launch_command(self.coordinator, 'pinned-session', 'handoff-id', self.executable, generation=2)
 
     def settings(self, record=None):
         command = self.command(record)
@@ -241,6 +253,51 @@ class TransferTests(unittest.TestCase):
         self.assertEqual(result['handoff']['launch']['background_id'], '10dea955')
         self.assertEqual(result['handoff']['launch']['viewer'], 'opened')
         self.assertIn('claude attach 10dea955', self.coordinator.render(result))
+
+    def test_claude_to_astra_transfer_pins_6_3_in_launch_and_receipt(self):
+        self.run, _ = create_run(self.root, 'astra-transfer', 'Synthetic objective', lead='claude')
+        self.coordinator = Coordinator(self.run)
+        state = self.coordinator.read()
+        self.guard.remaining['codex'] = 90
+        with patch('codex_worker.plan_signin', return_value=True), \
+                patch('lead_selection.describe', return_value={'codex_lead': 'astra', 'alternate_lead': 'astra'}), \
+                patch.object(subprocess, 'CREATE_NEW_CONSOLE', 16, create=True):
+            pending = transfer(self.coordinator, state['checkpoint'], 'fable', state['session'], 1,
+                               guard=self.guard, launcher=self.launch, executable=self.executable, manual=True)
+        self.assertEqual(pending['handoff']['to'], 'astra')
+        self.assertEqual(pending['handoff']['receiving_model'], 'gpt-6.3-astra')
+        self.assertEqual(pending['handoff']['launch']['model'], 'gpt-6.3-astra')
+        command = self.started[0][0]
+        self.assertEqual(command[command.index('--model') + 1], 'gpt-6.3-astra')
+
+    def test_receiving_prompts_claim_then_resume_the_exact_identity(self):
+        pending = self.transfer()
+        handoff = pending['handoff']
+        session = handoff['launch']['session']
+        generation = pending['generation']
+        with patch('codex_worker.plan_signin', return_value=True), \
+                patch.object(subprocess, 'CREATE_NEW_CONSOLE', 16, create=True):
+            codex = codex_command(self.coordinator, 'sol', session, handoff['id'], generation, self.executable)
+        for owner, command in (('fable', self.started[0][0]), ('sol', codex)):
+            with self.subTest(owner=owner):
+                prompt = json.loads(command[-1])
+                cli = [sys.executable, str(Path(__file__).resolve().parents[1] / 'orchestrator.py')]
+                self.assertEqual(prompt['claim_command'],
+                                 [*cli, 'lead', 'claim', '--run', str(self.run), '--handoff-id',
+                                  handoff['id'], '--session', session, '--generation', str(generation)])
+                self.assertEqual(prompt['resume_command'],
+                                 [*cli, 'start', '--run', str(self.run), '--owner', owner,
+                                  '--session', session, '--generation', str(generation + 1), '--no-memory'])
+
+    def test_pending_recovery_output_uses_the_pinned_session(self):
+        pending = self.transfer()
+        handoff = pending['handoff']
+        session = handoff['launch']['session']
+        prompt = self.coordinator.render(pending)
+        self.assertIn(f'Receiving session: {session}', prompt)
+        self.assertIn(f"'--handoff-id' '{handoff['id']}' '--session' '{session}' '--generation' '2'", prompt)
+        self.assertIn(f"'--owner' 'fable' '--session' '{session}' '--generation' '3' '--no-memory'", prompt)
+        self.assertNotIn('with a unique session identity', prompt)
 
     def test_high_or_unknown_source_quota_never_yields_or_launches(self):
         for remaining in (20, 10, 6):

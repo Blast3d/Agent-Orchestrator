@@ -20,6 +20,8 @@ from threading import Lock, Thread
 from datetime import datetime, timezone
 
 from paths import ROOT
+from request_body import declared_length, discard_rejected_body
+from antigravity_models import MODELS as GOOGLE_LEADS
 
 SCHEMA = 1
 MAX_BODY = 32 * 1024
@@ -239,7 +241,9 @@ class Dispatcher:
                 return
             prompt += '\n\nClarification asked: ' + json.loads(question['payload'])['text'] + '\nUser answer: ' + row['answer']
         brief.write_text(prompt, encoding='utf-8')
-        command = [sys.executable, str(ROOT / 'orchestrator.py'), 'run', self.worker,
+        route = (['gemini', '--gemini-model', GOOGLE_LEADS[self.worker][0], '--no-auto-fallback']
+                 if self.worker in GOOGLE_LEADS else [self.worker])
+        command = [sys.executable, str(ROOT / 'orchestrator.py'), 'run', *route,
                    '--prompt-file', str(brief), '--output', str(output), '--task', 'Voice request',
                    '--size', 'small', '--project', row['project_id'], '--assignment-id', 'voice-' + request_id + suffix]
         try:
@@ -255,7 +259,7 @@ class Dispatcher:
                                 voice_request_id=request_id)
                 write_json(run / 'run.json', manifest)
                 command.extend(['--run', str(run), '--skill-plan', row['skill_plan_id'], '--no-auto-fallback'])
-            completed = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=1900)
+            completed = subprocess.run(command, cwd=ROOT, capture_output=True, env=dict(os.environ, PYTHONIOENCODING='utf-8'))
             if not output.is_file():
                 self.journal.transition(request_id, 'outcome_unknown', 'outcome_unknown',
                                         {'reason': 'Dispatcher did not produce a canonical export.'})
@@ -295,6 +299,8 @@ def handler(journal, dispatcher, token):
             pass
 
         def reply(self, status, value):
+            if status >= 400:
+                discard_rejected_body(self, MAX_BODY)
             data = json.dumps(value).encode()
             self.send_response(status)
             self.send_header('Content-Type', 'application/json')
@@ -310,10 +316,14 @@ def handler(journal, dispatcher, token):
             return True
 
         def body(self):
-            length = int(self.headers.get('Content-Length', '0'))
-            if not 0 < length <= MAX_BODY:
+            length = declared_length(self.headers)
+            if not length or length > MAX_BODY:
                 raise ValueError('Request body is missing or too large.')
-            value = json.loads(self.rfile.read(length))
+            raw = self.rfile.read(length)
+            self._body_consumed = True
+            if len(raw) != length:
+                raise ValueError('The request was incomplete.')
+            value = json.loads(raw)
             if not isinstance(value, dict):
                 raise ValueError('Expected JSON object.')
             return value
@@ -369,7 +379,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=['serve'])
     parser.add_argument('--port', type=int, default=8231)
-    parser.add_argument('--worker', choices=sorted(WORKERS), default='codex',
+    parser.add_argument('--worker', choices=sorted(WORKERS.union(GOOGLE_LEADS)), default='codex',
                         help='Initial dispatcher worker; orchestration policy owns this choice.')
     args = parser.parse_args(argv)
     if not 1024 <= args.port <= 65535:

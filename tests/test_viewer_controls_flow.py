@@ -57,6 +57,14 @@ await $('attach').listeners.click();assert.equal(body.background_id,'1234abcd');
 assert.match($('attach-status').textContent,/Console opened/);
 ''')
 
+    def test_antigravity_lead_accepts_submitted_status_without_error(self):
+        self.run_js(r'''
+detail.provider.interaction={kind:'antigravity_lead',label:'Open Antigravity lead',available:true,reason:'Open the gemini-4-neon-xhigh coordinator.',session_id:'logical-session',background_id:null};
+let body;api=async(path,payload)=>{assert.equal(path,'/api/interact');body=payload;return {ok:true,status:'submitted',kind:'antigravity_lead',model:'gemini-4-neon-xhigh'};};
+await $('attach').listeners.click();assert.equal(body.kind,'antigravity_lead');assert.equal(body.background_id,null);
+assert.match($('attach-status').textContent,/Antigravity lead console/);assert.equal($('error').textContent,'');
+''')
+
     def test_pending_open_cannot_double_launch_and_old_run_cannot_claim_success(self):
         self.run_js(r'''
 let finish,calls=0;api=()=>{calls++;return new Promise(resolve=>{finish=resolve;});};

@@ -225,6 +225,10 @@ class ProfileTests(unittest.TestCase):
 
         def tracked_search(store, query, project, **options):
             observed.append(options.get('profile', 'general'))
+            if len(observed) == 1:
+                self.assertIs(options.get('jev'), True)
+            else:
+                self.assertNotIn('jev', options)
             if options.get('profile', 'general') == 'general':
                 self.assertNotIn('profile', options)
             return original_search(store, query, project, **options)
@@ -237,7 +241,7 @@ class ProfileTests(unittest.TestCase):
                     ('claude', 'coding', None, 'implementation'), ('grok', 'audit', None, 'review'),
                     ('claude', 'review', 'research', 'research'), ('grok', 'general', None, 'general'))):
                 args = argparse.Namespace(worker=worker, task='Recovery', category=category,
-                    memory_profile=explicit, project='alpha', assignment_id='profile-' + str(index),
+                    memory_profile=explicit, memory_jev=index==0, project='alpha', assignment_id='profile-' + str(index),
                     size='small', prompt_file=prompt, output=self.root / ('output-' + str(index) + '.json'))
                 result = dispatcher.dispatch(args, guard_factory=lambda: guard, store=task_store,
                                              workspaces=self.root / 'runtime/workspaces')

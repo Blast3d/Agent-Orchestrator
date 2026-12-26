@@ -57,7 +57,7 @@ class WorkspaceNavigationTests(unittest.TestCase):
 const vm=require('node:vm');
 const payload=JSON.parse(require('node:fs').readFileSync(0,'utf8'));
 const url=new URL(payload.url);
-const links=['viewer','brain','usage','contributions'].map(page=>({
+const links=['viewer','brain','usage','contributions','skills','jev'].map(page=>({
   dataset:{workspacePage:page},attrs:{},listeners:{},
   setAttribute(key,value){this.attrs[key]=String(value)},
   removeAttribute(key){delete this.attrs[key]},
@@ -135,6 +135,13 @@ process.stdout.write(JSON.stringify(Object.fromEntries(links.map(link=>[link.dat
         self.assertEqual(links['contributions']['href'], '/contributions?project=shared-library&run=run-one')
         self.assertEqual(links['viewer']['href'], 'http://127.0.0.1:4242/?project=shared-library&run=run-one')
         self.assertEqual(links['brain']['href'], 'http://127.0.0.1:4242/memory#project=shared-library&run=run-one')
+
+    def test_skills_and_jev_keep_scope_in_the_fragment_after_switching_project(self):
+        links = self.execute(self.script(), url='http://127.0.0.1:4242/memory#project=openwhispr&run=run-one')
+        self.assertEqual(links['skills']['href'], 'http://127.0.0.1:4242/skills#project=openwhispr&run=run-one')
+        links = self.execute(self.script(), url=links['skills']['href'], refresh={'project': 'agent-orchestrator'})
+        self.assertEqual(links['jev']['href'], 'http://127.0.0.1:4242/jev#project=agent-orchestrator')
+        self.assertEqual(links['brain']['href'], 'http://127.0.0.1:4242/memory#project=agent-orchestrator')
 
     def test_file_links_use_siblings_and_keep_project_and_run_distinct(self):
         links = self.execute(self.script(), url='file:///C:/workspace/runtime/project-map.html?project=shared-library&run=unrelated-report')

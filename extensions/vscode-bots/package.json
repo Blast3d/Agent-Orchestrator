@@ -2,7 +2,7 @@
   "name": "agent-orchestrator-bots",
   "displayName": "Agent Orchestrator Bots",
   "description": "Receive supplied-text orchestration tasks through VS Code's existing Copilot models.",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "publisher": "local-orchestrator",
   "engines": {"vscode": "^1.95.0"},
   "categories": ["Other"],

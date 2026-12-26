@@ -14,9 +14,11 @@ import json
 import math
 from pathlib import Path
 import statistics
+from lead_selection import LEADS, run_owner
 
 from execution_limits import timeout_for_task
 from paths import ROOT
+from team_mix import read_global
 from provider_policy import MINIMUM_FAMILIES, PREFERRED_FAMILIES, plan as family_plan
 from usage_guard import Guard, validate_policy
 
@@ -280,6 +282,15 @@ def allocate(total, workers, shares=None):
     ranked = sorted(range(len(order)), key=lambda index: (counts[index] - exact[index], index))
     for index in ranked[:total - sum(counts)]:
         counts[index] += 1
+    # A low share can round to zero even when the plan has enough assignments.
+    # Restore only missing families, taking from the largest rounding surplus.
+    if total >= len(order):
+        for index, count in enumerate(counts):
+            if not count:
+                donor = max((i for i, n in enumerate(counts) if n > 1),
+                            key=lambda i: (counts[i] - exact[i], i))
+                counts[donor] -= 1
+                counts[index] = 1
     return dict(zip(order, counts))
 
 
@@ -321,10 +332,10 @@ def recommend(task_type, independent_workstreams=1, cap=4, quota=None, owner=Non
         'explanation': explanation,
         'review_order': 'Review follows completed work; reviewers are included in worker totals, not added to the concurrent cap.',
         'next_step': ('Check admission reasons and choose an authorized worker from another AI family.' if not admitted else
-                      'Give Grok, Gemini and the non-lead Codex or Claude bounded scopes toward the team-mix targets; '
+                      'Give each non-lead family bounded assignments toward its team-mix target. '
                       '`run auto` picks the eligible family furthest below its target. Each dispatch checks quota and authorization.'
                       if shares else
-                      'Give Grok, Gemini and the non-lead Codex or Claude near-equal bounded scopes; '
+                      'Give each non-lead family near-equal bounded assignments. '
                       '`run auto` picks the least-used eligible one. Each dispatch checks quota and authorization.'),
     }
 
@@ -341,8 +352,9 @@ def build_report(root=ROOT, *, task_type='implementation', independent_workstrea
     except (OSError, ValueError, TypeError, RecursionError):
         policy = state = None
     quota = quota_capacity(policy, state, providers, size, cap)
+    mix = read_global(root) if owner is not None else None
     return {'schema_version': 1,
-            'plan': recommend(task_type, independent_workstreams, cap, quota, owner=owner),
+            'plan': recommend(task_type, independent_workstreams, cap, quota, owner=owner, mix=mix),
             'quota': quota, 'task_size': size, 'execution_deadline_seconds': timeout_for_task(size),
             'history': timing_history(root / 'runs/tasks', history_limit),
             'limits': [
@@ -361,7 +373,7 @@ def render(report):
              f"Total roles: {plan['total_roles_including_lead']} | Peak simultaneous workers: {plan['planned_peak_simultaneous_workers']} | Cached quota permits up to: {plan['quota_limited_peak_workers']}",
              f"Quota evidence: {plan['quota_state']} (unknown is not a measured zero allowance)",
              plan['explanation'], plan['review_order'], plan['next_step'], '',
-             *([('Near-equal worker allocation: '
+             *([(('Worker allocation by team mix: ' if plan['participation_targets'] else 'Near-equal worker allocation: ')
                  + ', '.join(f'{worker} {count}' for worker, count in plan['worker_allocation'].items())), '']
                if plan.get('worker_allocation') else []),
              'Historical successful task medians (seconds; unknown means unmeasured):',
@@ -383,12 +395,11 @@ def main(argv=None):
     parser.add_argument('--size', choices=('tiny', 'small', 'medium', 'large'), default='small')
     parser.add_argument('--provider', choices=PROVIDERS, action='append', help='Repeat to limit hosted quota pools considered')
     parser.add_argument('--history-limit', type=int, default=DEFAULT_HISTORY_LIMIT, help='Most recently modified task indexes, 0..1000')
-    parser.add_argument('--lead', choices=('claude', 'astra', 'sol'),
+    parser.add_argument('--lead', choices=tuple(LEADS),
                         help='Lead whose non-lead families get the allocation; defaults to the lead switch')
     parser.add_argument('--json', action='store_true')
     args = parser.parse_args(argv)
-    from lead_selection import describe
-    owner = {'claude': 'fable', 'astra': 'astra', 'sol': 'sol'}[args.lead] if args.lead else describe()['owner']
+    owner = run_owner(args.lead)
     try:
         report = build_report(task_type=args.task_type, independent_workstreams=args.independent_workstreams,
                               cap=args.cap, size=args.size, providers=args.provider or PROVIDERS,

@@ -425,7 +425,8 @@ class Inbox:
             self._log(outcome)
             return outcome
 
-    def accept(self, candidate_id, reviewer, note, *, project_id=None, title=None, brain_factory=BrainStore):
+    def accept(self, candidate_id, reviewer, note, *, project_id=None, title=None, episode=None,
+               brain_factory=BrainStore):
         reviewer, note = text(reviewer, 'Reviewer', 100), text(note, 'Review note', 1000, 20)
         with file_lock(self.lock):
             path = self._path(candidate_id)
@@ -436,6 +437,15 @@ class Inbox:
             payload['project_id'] = scope(project_id or payload['project_id'])
             if title:
                 payload['title'] = text(title, 'Title', 160)
+            if episode is not None:
+                # Keep the captured summary as review evidence. Only the named,
+                # checked lesson belongs in recall when the session mixed topics.
+                fields = ('problem', 'action', 'outcome')
+                if not title or not isinstance(episode, dict) or set(episode) != set(fields):
+                    raise ValueError('A curated episode requires a title, problem, action and outcome')
+                payload['title'] = redact(payload['title'])
+                payload['episode'] = {key: redact(text(episode[key], key, 990)) for key in fields}
+                payload['content'] = '\n'.join(payload['episode'].values())
             day = str(record.get('ended_at') or '')[:10]
             payload['source'] = {'type': 'user', 'note': _clip(
                 'Reviewed native ' + record['agent'] + ' session ' + record['session_id'] + ' (' + day + ') by '
@@ -519,6 +529,13 @@ def scan_codex(root, codex_home=None, *, hours=24, idle_minutes=10):
     return {'status': 'ok', 'scanned': len(results), 'counts': counts, 'results': results[-50:]}
 
 
+def _reviewed_episode(value):
+    parsed = json.loads(value)
+    if not isinstance(parsed, dict):
+        raise argparse.ArgumentTypeError('A reviewed episode must be a JSON object')
+    return parsed
+
+
 def main(argv=None):
     from paths import ROOT
     parser = argparse.ArgumentParser(prog='brain inbox', description=__doc__.splitlines()[0])
@@ -543,6 +560,8 @@ def main(argv=None):
     accept.add_argument('--note', required=True, help='What you verified (at least 20 characters)')
     accept.add_argument('--project')
     accept.add_argument('--title')
+    accept.add_argument('--episode', type=_reviewed_episode,
+                        help='Reviewed JSON with problem, action and outcome. Requires --title.')
     reject = commands.add_parser('reject', help='Discard a candidate and never offer it again')
     reject.add_argument('candidate_id')
     reject.add_argument('--reviewer', required=True)
@@ -565,7 +584,7 @@ def main(argv=None):
             result = inbox.show(args.candidate_id)
         elif args.command == 'accept':
             result = inbox.accept(args.candidate_id, args.reviewer, args.note,
-                                  project_id=args.project, title=args.title)
+                                  project_id=args.project, title=args.title, episode=args.episode)
         else:
             result = inbox.reject(args.candidate_id, args.reviewer, args.reason)
     except (ValueError, OSError, TimeoutError, StorageLimitError) as exc:

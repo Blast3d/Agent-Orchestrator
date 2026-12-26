@@ -57,13 +57,26 @@ class AdmissionTests(unittest.TestCase):
         self.args.claude_model = None
         result = self.run_task()
         self.assertEqual(result['status'], 'awaiting_review')
-        self.assertEqual(result['requested_model'], 'opus')
-        self.assertEqual(dispatcher.cloud_command.call_args.args[3], 'opus')
-        self.args.claude_model = 'opus'
+        self.assertEqual(result['requested_model'], 'claude-opus-5-5')
+        self.assertEqual(dispatcher.cloud_command.call_args.args[3], 'claude-opus-5-5')
+        self.args.claude_model = 'claude-opus-5-5'
         self.args.output = self.root / 'same-model.json'
         repeated = self.run_task()
         self.assertTrue(repeated['assignment_reused'])
         self.assertEqual(repeated['job_id'], result['job_id'])
+        self.invoke.assert_called_once()
+
+    def test_short_implicit_effort_can_reuse_an_older_max_receipt(self):
+        self.args.claude_model = None
+        self.args.claude_effort = 'max'
+        original = self.run_task()
+        self.assertEqual(original['requested_effort'], 'max')
+        self.args.claude_effort = None
+        self.args.output = self.root / 'older-claim.json'
+        repeated = self.run_task()
+        self.assertTrue(repeated['assignment_reused'])
+        self.assertEqual(repeated['job_id'], original['job_id'])
+        self.assertEqual(repeated['requested_effort'], 'max')
         self.invoke.assert_called_once()
 
     def test_paused_models_hold_before_quota_process_or_output(self):

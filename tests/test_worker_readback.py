@@ -137,7 +137,49 @@ class WorkerReadbackTests(unittest.TestCase):
         env = {"AGENT_ORCHESTRATOR_WORKER_READBACK": "1"}
         receipt = worker_readback.announce_worker_result(_ok_result(), environ=env, bridge_path="/no/such")
         self.assertEqual(receipt["status"], "skipped")
-        self.assertEqual(receipt["reason"], "not_claude_code_lead")
+        self.assertEqual(receipt["reason"], "unbound_lead")
+
+    def test_verified_run_binding_routes_helpers_to_the_right_lead(self):
+        class H(_CaptureHandler):
+            captured = None
+
+        server, port = _serve(H)
+        try:
+            bridge = self._bridge(Path(self._tmp()), port)
+            for owner, kind in worker_readback._LEAD_KINDS.items():
+                binding = {"run_id": "run-1", "coordinator": {"owner": owner, "session": "run-1", "generation": 3}}
+                result = _ok_result(orchestration_startup=binding)
+                receipt = worker_readback.announce_worker_result(result, environ=_env(), bridge_path=bridge)
+                self.assertEqual(receipt["status"], "sent")
+                self.assertEqual(H.captured["path"], "/v1/readback/orchestrator-worker")
+                body = json.loads(H.captured["body"])
+                self.assertEqual(body["leadKind"], kind)
+                self.assertEqual(body["project"], "run 1")
+                self.assertRegex(body["sessionId"], r"^helper-run:[a-f0-9]{64}$")
+                self.assertNotEqual(body["sessionId"], SESSION)
+                binding["native_readback_session"] = SESSION
+                worker_readback.announce_worker_result(result, environ={}, bridge_path=bridge)
+                self.assertEqual(json.loads(H.captured["body"])["sessionId"], SESSION)
+            for binding in ({}, {"run_id": "foreign"}, {"run_id": "run-1", "coordinator": {"owner": "other"}},
+                            {"run_id": "run-1", "coordinator": {"owner": "carbon", "session": "run-1", "generation": True}}):
+                receipt = worker_readback.announce_worker_result(_ok_result(orchestration_startup=binding),
+                                                                 environ=_env(), bridge_path=bridge)
+                self.assertEqual(receipt["reason"], "invalid_lead_binding")
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def test_run_session_fallback_is_stable_across_checkpoints_and_separate_across_owners_and_runs(self):
+        resolve = worker_readback.resolve_helper_parent
+        lane = resolve("sol", SESSION, "run-1")
+        self.assertEqual(lane, resolve("sol", SESSION, "run-1"))
+        self.assertNotEqual(lane, ("codex", SESSION), "an operator-assigned coordinator UUID is not a verified chat")
+        self.assertNotEqual(lane, resolve("astra", SESSION, "run-1"))
+        self.assertNotEqual(lane, resolve("sol", SESSION, "run-2"))
+        self.assertIsNone(resolve("sol", "lead", "run-1", SESSION.upper()))
+        self.assertIsNone(resolve("sol", "lead\n", "run-1"))
+        self.assertIsNone(worker_readback.native_readback_session("carbon", {"CODEX_THREAD_ID": SESSION}))
+        self.assertEqual(worker_readback.native_readback_session("sol", {"CODEX_THREAD_ID": SESSION}), SESSION)
 
     def test_opt_out_skipped(self):
         for val in ("0", "OFF", "False", "no"):

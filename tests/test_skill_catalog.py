@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from app.skill_catalog import catalog, load_selected
+from scripts.check_task_packs import check
 
 
 class TestSkillCatalog(unittest.TestCase):
@@ -66,6 +67,88 @@ class TestSkillCatalog(unittest.TestCase):
         hashes = {skill['id']: skill['sha256'] for pack in result['packs'] for skill in pack['skills'] if skill['id'] in ids}
         return result, hashes
 
+    def test_local_audit_reuses_shared_guides_and_flags_duplicates_across_scopes(self):
+        clean = check(self.root)
+        self.assertEqual(clean['issues'], [])
+        self.assertEqual(clean['unique_guides'], 3)
+        self.assertEqual(clean['individual_previews'], 4)
+        first = self.root / 'fixtures/project/beta/SKILL.md'
+        second = self.root / 'fixtures/dormant/extra/SKILL.md'
+        second.write_bytes(first.read_bytes())
+        self.assertEqual(check(self.root)['issues'], ['Duplicate skill content: extra and beta'])
+
+    def test_audit_checks_project_mirrors_without_asking_to_remove_one(self):
+        master = self.root / 'fixtures/project/beta/SKILL.md'
+        mirror = self.root / 'fixtures/dormant/extra/SKILL.md'
+        self.manifest['packs'][1]['skills'][0]['id'] = 'openwhispr-relay-triage'
+        self.manifest['packs'][2]['skills'][0]['id'] = 'orchestrator-relay-triage'
+        self.save()
+        mirror.write_bytes(master.read_bytes())
+        report = check(self.root)
+        self.assertEqual(report['issues'], [])
+        self.assertEqual(report['unique_guides'], 2)
+        self.assertEqual(report['mirrored_guides'], 1)
+        mirror.write_bytes(master.read_bytes() + b'New rules.\n')
+        self.assertIn('Relay project copies differ', ' '.join(check(self.root)['issues']))
+        mirror.write_bytes(master.read_bytes())
+        self.manifest['projects']['openwhispr'].append('research')
+        self.save()
+        self.assertIn('Relay scope mismatch', ' '.join(check(self.root)['issues']))
+
+    def test_audit_detects_copied_procedures_with_changed_metadata(self):
+        body = ' '.join('step' + str(i) for i in range(90))
+        self.skill('project/beta', 'beta', 'Manage voice requests.', body)
+        self.skill('dormant/extra', 'extra', 'A different trigger.', 'Extra text. ' + body)
+        issues = check(self.root)['issues']
+        self.assertEqual(issues, ['Review overlapping instructions: extra and beta'])
+        self.skill('project/beta', 'beta', 'Manage voice requests.', ' '.join(body.split()[:10]))
+        self.assertEqual(check(self.root)['issues'], [])
+
+    def test_local_audit_fails_on_missing_and_oversized_previews(self):
+        (self.root / 'fixtures/project/beta/SKILL.md').unlink()
+        self.skill('dormant/extra', 'extra', 'A large guide.', 'a' * 25000)
+        issues = check(self.root)['issues']
+        self.assertIn('Missing skill: beta', issues)
+        self.assertTrue(any('24 KiB' in item and 'extra' in item for item in issues))
+
+    def test_tool_cards_are_scoped_and_never_enter_text_worker_context(self):
+        self.manifest['packs'][0]['tools'] = [
+            {'name': 'blender', 'kind': 'MCP', 'purpose': 'Read a scratch scene.'}]
+        self.manifest['packs'][1]['tools'] = [
+            {'name': 'private', 'kind': 'Local', 'purpose': 'Different project.'}]
+        self.save()
+        current, hashes = self.selected()
+        self.assertEqual(current['packs'][0]['tools'], self.manifest['packs'][0]['tools'])
+        self.assertNotIn('private', json.dumps(current))
+        loaded = load_selected(self.root, 'agent-orchestrator', ['alpha'], current['manifest_sha256'], hashes)
+        self.assertNotIn('scratch scene', loaded['text'])
+        self.manifest['packs'][0]['tools'][0]['purpose'] = 'Changed.'
+        self.save()
+        with self.assertRaisesRegex(ValueError, 'stale'):
+            load_selected(self.root, 'agent-orchestrator', ['alpha'], current['manifest_sha256'], hashes)
+
+    def test_production_tools_fit_but_metadata_stays_bounded(self):
+        tools = [{'name': 'tool-' + str(i), 'kind': 'MCP', 'purpose': 'Record a fixture.'}
+                 for i in range(11)]
+        self.manifest['packs'][0]['tools'] = tools[:10]
+        self.save()
+        self.assertEqual(catalog(self.root, 'openwhispr')['packs'][0]['tools'], tools[:10])
+        self.manifest['packs'][0]['tools'] = tools
+        self.save()
+        with self.assertRaisesRegex(ValueError, 'Tool list exceeds'):
+            catalog(self.root, 'openwhispr')
+
+    def test_tool_cards_are_unique_bounded_metadata_only(self):
+        tool = {'name': 'blender', 'kind': 'MCP', 'purpose': 'Read a scratch scene.'}
+        for invalid in ['text', [None], [tool, tool], [dict(tool, name='../server')],
+                        [dict(tool, kind='execute')], [dict(tool, args=['--secret'])],
+                        [dict(tool, purpose='x' * 241)], [dict(tool, name='Blender'), tool]]:
+            with self.subTest(invalid=invalid):
+                self.manifest['packs'][0]['tools'] = invalid
+                self.save()
+                with self.assertRaisesRegex(ValueError, '[Tt]ool'):
+                    catalog(self.root, 'openwhispr')
+
     def test_catalog_scopes_exact_packs_and_reads_actual_metadata(self):
         result = catalog(self.root, 'openwhispr')
         self.assertEqual(result['schema_version'], 1)
@@ -90,6 +173,9 @@ class TestSkillCatalog(unittest.TestCase):
         self.assertIn('# alpha', loaded['text'])
         self.assertEqual([skill['id'] for skill in loaded['skills']], ['alpha', 'extra'])
         self.assertEqual(loaded['bytes'], len(loaded['text'].encode('utf-8')))
+        preamble = result['context_preamble_bytes']
+        self.assertEqual(loaded['bytes'], preamble + sum(
+            skill['context_bytes'] - preamble for pack in result['packs'] for skill in pack['skills']))
         self.assertEqual(loaded['sha256'], hashlib.sha256(loaded['text'].encode('utf-8')).hexdigest())
         self.assertIn('supplied-text workers have no tools', loaded['text'])
         self.assertEqual(loaded['manifest_sha256'], result['manifest_sha256'])
@@ -130,8 +216,11 @@ class TestSkillCatalog(unittest.TestCase):
             load_selected(self.root, 'agent-orchestrator', ['alpha'], result['manifest_sha256'], {})
 
     def test_oversized_context_rejected_without_truncation(self):
-        self.skill('core/alpha', 'alpha', 'Big instructions.', body='x' * (24 * 1024))
+        self.skill('core/alpha', 'alpha', 'Big instructions.', body='x' * (24 * 1024 - 150))
         result, hashes = self.selected()
+        skill = result['packs'][0]['skills'][0]
+        self.assertLess(skill['bytes'], result['context_limit_bytes'])
+        self.assertFalse(skill['loadable'])
         with self.assertRaisesRegex(ValueError, '24 KiB'):
             load_selected(self.root, 'agent-orchestrator', ['alpha'], result['manifest_sha256'], hashes)
 

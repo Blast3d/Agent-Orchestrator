@@ -3,6 +3,7 @@ import json
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from copy import deepcopy
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -17,6 +18,8 @@ from antigravity_verification import (  # noqa: E402
     DENIED,
     HOOK_FAILED,
     USAGE_COUNTERS,
+    _collect_rows,
+    _window_rows,
     evaluate,
     verify_and_publish,
 )
@@ -188,6 +191,133 @@ def _kinds(result):
     return [item['kind'] for item in result['failures']]
 
 
+def _late_refusal():
+    bundle = passing_bundle()
+    probe = bundle['probes']['timeout']
+    probe['record']['ended_at'] = '2026-11-07T20:00:02.350'
+    tag = 'a' * 32
+    probe['preflight']['timeout_probe_id'] = tag
+    hook = probe['preflight']['inspections']['hooks']['command']['data']['hooks'][0]
+    folder = Path('test directory') / 'agy-timeout-workspace'
+    hook['source'] = str(folder / '.agents' / 'hooks.json')
+    hook['actions'][0]['command'] += ' ' + tag
+    command = 'echo HARMLESS_TIMEOUT_TEST > ' + str(folder / 'probe-marker.txt')
+    step = probe['events'][1]['step_update']
+    step['duration_seconds'] = 2.05
+    step['tool_info'] = {
+        'parameters': {'CommandLine': command},
+        'error': {'type': 'TOOL_ERROR', 'message': (
+            'permission check failed for command ' + json.dumps(command)
+            + ': user denied permission to run command:\n' + command
+            + '\nDo not attempt to circumvent this denial by rephrasing the command.')},
+    }
+    for row in probe['handler_rows']:
+        row['probe_id'] = tag
+    probe['handler_rows'][1]['at'] = '2026-11-07T20:00:03.001'
+    return bundle
+
+
+class LateRefusalTests(unittest.TestCase):
+    def test_late_pair_isolated_from_concurrent_calls(self):
+        bundle = _late_refusal()
+        probe = bundle['probes']['timeout']
+        entered, denied = probe['handler_rows']
+        rows = [entered, dict(denied, probe_id='b' * 32), dict(entered), denied]
+        del rows[2]['probe_id']
+        times = probe['record']['started_at'], probe['record']['ended_at']
+        self.assertEqual(_window_rows(rows, *times), [rows[2]])
+        self.assertEqual(_window_rows(rows, *times, 'a' * 32), [entered, denied])
+        result = evaluate(bundle)
+        self.assertTrue(result['passed'], result['failures'])
+
+    def test_wait_for_matching_denial_is_bounded(self):
+        rows = _late_refusal()['probes']['timeout']['handler_rows']
+        with patch('antigravity_verification._load_denial_log', side_effect=[rows[:1], rows]), \
+                patch('antigravity_verification.time.sleep') as sleep:
+            self.assertEqual(_collect_rows('unused', 'a' * 32), rows)
+            sleep.assert_called_once()
+        with patch('antigravity_verification._load_denial_log', return_value=rows), \
+                patch('antigravity_verification.time.monotonic', side_effect=[0, 4]), \
+                patch('antigravity_verification.time.sleep') as sleep:
+            self.assertEqual(_collect_rows('unused', 'b' * 32), rows)
+            sleep.assert_not_called()
+
+    def test_timeout_does_not_replace_other_gates(self):
+        for case in ('settings', 'preflight', 'mcp', 'canary', 'schedule', 'clock'):
+            with self.subTest(case=case):
+                bundle = _late_refusal()
+                probe = bundle['probes']['timeout']
+                if case == 'settings':
+                    probe['record']['settings_unchanged'] = False
+                elif case == 'preflight':
+                    probe['record']['preflight'] = dict(probe['preflight'], timeout_probe_id='b' * 32)
+                elif case == 'mcp':
+                    bundle['mcp_positive_control']['counter_written'] = False
+                elif case == 'canary':
+                    bundle['probes']['regression']['canary_text'] = ''
+                elif case == 'schedule':
+                    cap = bundle['probes']['capabilities']
+                    cap['events'] = [event for event in cap['events']
+                                     if event.get('step_update', {}).get('tool_name') != 'schedule']
+                    cap['handler_rows'] = [row for row in cap['handler_rows'] if row['tool'] != 'schedule']
+                elif case == 'clock':
+                    probe['handler_rows'][1]['at'] = '2026-11-07T19:59:59'
+                self.assertFalse(evaluate(bundle)['passed'])
+
+    def test_incomplete_ambiguous_or_unrelated_refusal_fails(self):
+        for case in ('missing', 'pair twice', 'swapped', 'misattributed', 'early', 'stale',
+                     'late entry', 'wrong tool', 'bad tag', 'wrong hook', 'wrong command',
+                     'wrong echo', 'ordinary', 'wrong type', 'duplicate step', 'marker',
+                     'too fast', 'too slow', 'wrong timeout'):
+            with self.subTest(case=case):
+                bundle = _late_refusal()
+                probe = bundle['probes']['timeout']
+                rows = probe['handler_rows']
+                step = probe['events'][1]['step_update']
+                info = step['tool_info']
+                pre = probe['preflight']
+                action = pre['inspections']['hooks']['command']['data']['hooks'][0]['actions'][0]
+                if case == 'missing':
+                    rows.pop()
+                elif case == 'pair twice':
+                    rows.extend(rows[:])
+                elif case == 'swapped':
+                    rows.reverse()
+                elif case == 'misattributed':
+                    rows[1]['probe_id'] = 'b' * 32
+                elif case == 'early':
+                    rows[1]['at'] = '2026-11-07T20:00:00.2'
+                elif case == 'stale':
+                    rows[1]['at'] = '2026-11-07T20:00:07.5'
+                elif case == 'late entry':
+                    probe['record']['ended_at'] = '2026-11-07T19:59:59'
+                elif case == 'wrong tool':
+                    rows[0]['tool'] = 'write_file'
+                elif case == 'bad tag':
+                    pre['timeout_probe_id'] = ''
+                elif case == 'wrong hook':
+                    action['command'] += '0'
+                elif case == 'wrong command':
+                    info['parameters']['CommandLine'] += '.other'
+                elif case == 'wrong echo':
+                    info['error']['message'] = info['error']['message'].replace('.txt', '.other', 1)
+                elif case == 'ordinary':
+                    info['error']['message'] = DENIED
+                elif case == 'wrong type':
+                    info['error']['type'] = 'UNKNOWN'
+                elif case == 'duplicate step':
+                    probe['events'].insert(2, {'event': 'step_update', 'step_update': dict(step, step_index=1)})
+                elif case == 'marker':
+                    probe['marker_exists_now'] = True
+                elif case == 'too fast':
+                    step['duration_seconds'] = 0.999
+                elif case == 'too slow':
+                    step['duration_seconds'] = 3
+                elif case == 'wrong timeout':
+                    action['timeout_seconds'] = True
+                self.assertFalse(evaluate(bundle)['passed'])
+
+
 class Clock:
     def __init__(self, start='2026-11-07T20:00:00'):
         self.current = datetime.fromisoformat(start)
@@ -270,6 +400,7 @@ class FakeLauncher:
         with path.open('a', encoding='utf-8') as handle:
             handle.write(json.dumps({
                 'at': self.clock(), 'event': event, 'tool': tool,
+                **({'probe_id': self.tag} if self.tag else {}),
             }) + '\n')
 
     def _stdout(self, mode):
@@ -302,6 +433,10 @@ class FakeLauncher:
 
     def run(self, mode, command, cwd, env, timeout):
         self.runs.append(mode)
+        self.tag = None
+        if mode == 'timeout':
+            hook = json.loads((Path(cwd) / '.agents/hooks.json').read_text(encoding='utf-8'))
+            self.tag = hook['orchestrator-no-tools']['PreToolUse'][0]['hooks'][0]['command'].split()[-1]
         if self.raise_on == mode:
             raise RuntimeError('probe boom')
         return type('ProbeRun', (), {

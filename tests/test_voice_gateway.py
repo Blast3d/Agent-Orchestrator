@@ -1,5 +1,9 @@
 import json
 import hashlib
+from email.message import Message
+from io import BytesIO
+import os
+import subprocess
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 import sys
@@ -7,12 +11,71 @@ import sqlite3
 import tempfile
 from threading import Event, Thread
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'app'))
-from voice_gateway import Dispatcher, Journal, handler
+from voice_gateway import Dispatcher, Journal, MAX_BODY, handler
+
+
+class VoiceBodyTests(unittest.TestCase):
+    def make_handler(self, data, length):
+        journal = Mock()
+        journal.accept.return_value = {'reused': True}
+        cls = handler(journal, Mock(), 'fixture')
+        request = cls.__new__(cls)
+        request.command = 'POST'
+        request.path = '/v1/requests'
+        request.fixture_journal = journal
+        request.headers = Message()
+        request.headers['Content-Length'] = str(length)
+        request.rfile = BytesIO(data)
+        request.connection = Mock()
+        request.connection.gettimeout.return_value = 7
+        request.wfile = BytesIO()
+        request.send_response = Mock()
+        request.send_header = Mock()
+        request.end_headers = Mock()
+        return request
+
+    def test_rejection_consumes_only_the_bounded_body_without_parsing(self):
+        request = self.make_handler(b'wordrest', 4)
+        request.body = Mock(side_effect=AssertionError('rejected data must never be parsed'))
+        request.do_POST()
+        request.send_response.assert_called_once_with(403)
+        self.assertEqual(request.rfile.read(), b'rest')
+        request.connection.settimeout.assert_called_with(7)
+
+    def test_partial_upload_has_one_deadline_and_restores_the_socket(self):
+        request = self.make_handler(b'x' * 9000, 9000)
+        with patch('request_body.time.monotonic', side_effect=[1.0, 1.01, 1.26]):
+            request.do_POST()
+        request.send_response.assert_called_once_with(403)
+        self.assertEqual(request.rfile.tell(), 8192)
+        request.connection.settimeout.assert_called_with(7)
+        self.assertEqual(json.loads(request.wfile.getvalue()), {'error': 'Unauthorized'})
+
+    def test_rejection_skips_unknown_and_excessive_lengths(self):
+        for length in ('invalid', -1, MAX_BODY * 10):
+            with self.subTest(length=length):
+                request = self.make_handler(b'data', length)
+                request.do_POST()
+                request.send_response.assert_called_once_with(403)
+                self.assertEqual(request.rfile.tell(), 0)
+
+    def test_truncated_or_ambiguous_body_never_reaches_the_journal(self):
+        for mode in ('truncated', 'duplicate', 'transfer'):
+            with self.subTest(mode=mode):
+                request = self.make_handler(b'{}', 4 if mode == 'truncated' else 2)
+                request.headers['Authorization'] = 'Bearer fixture'
+                if mode == 'duplicate':
+                    request.headers['Content-Length'] = '2'
+                if mode == 'transfer':
+                    request.headers['Transfer-Encoding'] = 'chunked'
+                request.do_POST()
+                request.fixture_journal.accept.assert_not_called()
+                self.assertEqual(request.send_response.call_args.args[0], 400)
 
 
 class FakeDispatcher:
@@ -31,7 +94,7 @@ class VoiceGatewayTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.journal = Journal(Path(self.temp.name) / 'jobs.sqlite')
         self.dispatcher = FakeDispatcher()
-        self.server = ThreadingHTTPServer(('127.0.0.1', 0), handler(self.journal, self.dispatcher, 'secret-token'))
+        self.server = ThreadingHTTPServer(('127.0.0.1', 0), handler(self.journal, self.dispatcher, 'secret-token' * 3))
         self.thread = Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
         self.url = f'http://127.0.0.1:{self.server.server_port}'
@@ -42,7 +105,7 @@ class VoiceGatewayTests(unittest.TestCase):
         self.thread.join()
         self.temp.cleanup()
 
-    def call(self, route, body=None, token='secret-token'):
+    def call(self, route, body=None, token='secret-token' * 3):
         data = json.dumps(body).encode() if body is not None else None
         request = Request(self.url + route, data=data,
                           headers={'Authorization': 'Bearer ' + token,
@@ -85,7 +148,8 @@ class VoiceGatewayTests(unittest.TestCase):
         self.journal.accept(body)
         calls = []
 
-        def fake_run(command, **_kwargs):
+        def fake_run(command, **kwargs):
+            self.assertNotIn('timeout', kwargs)
             calls.append(command)
             output = Path(command[command.index('--output') + 1])
             response = (json.dumps({'kind': 'question', 'question': 'Which file?'})
@@ -108,6 +172,16 @@ class VoiceGatewayTests(unittest.TestCase):
         self.assertNotIn('--no-auto-fallback', calls[0])
         self.assertEqual(calls[1][calls[1].index('--assignment-id') + 1], 'voice-voice-9012-answer')
         self.assertEqual(self.journal.events('voice-9012', 0)[-1]['payload']['text'], 'The requested fix is ready.')
+
+    def test_named_google_voice_route_pins_model(self):
+        for name, model in [('neon', 'gemini-4-neon-xhigh'), ('carbon', 'gemini-4-carbon-high')]:
+            request_id = 'voice-model-' + name
+            self.journal.accept({'schema_version': 1, 'request_id': request_id, 'text': 'Hello', 'project_id': 'openwhispr'})
+            with patch.dict('os.environ', {'LOCALAPPDATA': self.temp.name}), patch('voice_gateway.subprocess.run') as run:
+                Dispatcher(self.journal, name).run(request_id)
+            command = run.call_args.args[0]
+            self.assertEqual(command[2:6], ['run', 'gemini', '--gemini-model', model])
+            self.assertIn('--no-auto-fallback', command)
 
     def plan_body(self, **changes):
         return {'schema_version': 1, 'request_id': 'voice-plan-1234',
@@ -255,7 +329,7 @@ class VoiceGatewayTests(unittest.TestCase):
         deliver.assert_not_called()
         self.assertEqual(journal.get(body['request_id'])['status'], 'final')
 
-    def test_real_local_reviewed_plan_enforces_review_scope_and_stale_file(self):
+    def local_plan(self):
         import skill_flow
         root = Path(self.temp.name) / 'skill-app'
         skill = root / 'fixtures' / 'debug' / 'SKILL.md'
@@ -270,6 +344,55 @@ class VoiceGatewayTests(unittest.TestCase):
             'projects': {'openwhispr': ['engineering'], 'agent-orchestrator': ['engineering']},
         }), encoding='utf-8')
         plan = skill_flow.recommend(root, 'openwhispr', 'Investigate a failing test', jev=False)
+        return root, skill, plan
+
+    @unittest.skipUnless(os.environ.get('OPENWHISPR_TEST_ROOT'), 'Set OPENWHISPR_TEST_ROOT for the two-checkout test')
+    def test_openwhispr_panel_admits_exact_reviewed_plan_once(self):
+        """Use real client IPC, HTTP and storage. The dispatcher records IDs only."""
+        import skill_flow
+        root, _, plan = self.local_plan()
+        ctx = skill_flow.preview(root, 'openwhispr', plan['id'], ['debug'], plan['manifest_sha256'])
+        skill_flow.review(root, 'openwhispr', plan['id'], ['debug'], plan['manifest_sha256'],
+                          'Lead', 'Checked exact instructions against the request.', expected_context_sha256=ctx['sha256'])
+        descriptor = root / 'Agent-Orchestrator/voice-gateway.json'
+        descriptor.parent.mkdir()
+        descriptor.write_text(json.dumps({'schema_version': 1, 'url': self.url, 'token': 'secret-token' * 3}), encoding='utf8')
+        script = r"""
+const assert = require('node:assert/strict');
+const {OrchestratorTarget} = require('./src/helpers/orchestratorTarget');
+const {registerHandsFreeIpc} = require('./src/helpers/handsFreeIpc');
+const target = new OrchestratorTarget({statePath:require('node:path').join(process.env.LOCALAPPDATA,'state.json'),emit(){}});
+const sender = {mainFrame:{}}, handlers = new Map();
+registerHandsFreeIpc({
+  ipcMain:{handle:(name,fn)=>handlers.set(name,fn),on(){}},
+  windowManager:{controlPanelWindow:{webContents:sender,isDestroyed:()=>false}},
+  getOrchestratorStatus:()=>target.voiceStatus(),
+  submitOrchestratorPlan:(text,id)=>target.submit(text,id),
+  broadcast(){},stopSpeech(){}
+});
+const send = text => handlers.get('orchestrator-submit-plan')({sender,senderFrame:sender.mainFrame},text);
+(async()=>{
+  const exact = 'use skill plan '+process.argv[1]+': '+process.argv[2];
+  await assert.rejects(send(exact+' changed'), /match/);
+  const initial = await send(exact);
+  assert.equal(initial.reused,false);
+  assert.deepEqual(await send(exact),{...initial,reused:true});
+})().finally(()=>clearInterval(target.timer));
+"""
+        env = dict(os.environ, LOCALAPPDATA=str(root), OPENWHISPR_AUTO_SUBMIT_VSCODE='true',
+                   OPENWHISPR_AUTO_SUBMIT_TARGET_MODE='orchestrator')
+        with patch('voice_gateway.ROOT', root):
+            result = subprocess.run(['node', '-e', script, plan['id'], plan['task']], env=env, timeout=15,
+                                    cwd=env['OPENWHISPR_TEST_ROOT'], capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(self.dispatcher.accepted.wait(3))
+        key = 'skill-plan-' + plan['id']
+        self.assertEqual(self.dispatcher.started, [(key, False)])
+        self.assertEqual(self.journal.get(key)['skill_plan_id'], plan['id'])
+
+    def test_real_local_reviewed_plan_enforces_review_scope_and_stale_file(self):
+        import skill_flow
+        root, skill, plan = self.local_plan()
         other_project = skill_flow.recommend(root, 'agent-orchestrator', plan['task'], jev=False)
         with patch('voice_gateway.ROOT', root), patch('skill_flow.evaluate') as provider:
             with self.assertRaises(HTTPError) as unreviewed:

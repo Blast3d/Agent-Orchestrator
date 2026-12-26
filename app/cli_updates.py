@@ -379,20 +379,21 @@ def auto_verify_enabled(config_path: Optional[Path] = None) -> bool:
 
 def gemini_admission_error(verify: Optional[Callable[[], Dict[str, Any]]] = None,
                            boundary: Optional[Callable[[], Optional[str]]] = None,
-                           enabled: Optional[bool] = None) -> Optional[str]:
+                           enabled: Optional[bool] = None, model=None) -> Optional[str]:
     """Offline Gemini admission. A changed agy binary is verified once, then rechecked.
 
     verify_and_publish runs at most once per executable hash and publishes a new proof
     only when every boundary check passes, so a failed update keeps Gemini held.
     """
-    boundary = boundary or antigravity_boundary.boundary_error
+    boundary = boundary or (lambda: antigravity_boundary.boundary_error(model or antigravity_boundary.MODEL))
     error = boundary()
     if error is None or not error.startswith(ANTIGRAVITY_DRIFT):
         return error
     if not (auto_verify_enabled() if enabled is None else enabled):
         return error + " Run `orchestrator.py updates verify antigravity`."
     if verify is None:
-        from antigravity_verification import verify_and_publish as verify
+        from antigravity_verification import verify_and_publish
+        verify = lambda: verify_and_publish(model=model) if model else verify_and_publish()
     try:
         result = verify() or {}
     except Exception as exc:  # noqa: BLE001 - report, keep Gemini held
@@ -400,8 +401,24 @@ def gemini_admission_error(verify: Optional[Callable[[], Dict[str, Any]]] = None
     after = boundary()
     if after is None:
         return None
-    return (f"{after} Automatic verification result: {result.get('status', 'unknown')}; "
-            "see `orchestrator.py updates status`.")[:400]
+    status = result.get("status", "unknown")
+    attempt = result.get("attempt") if status == "already_attempted" else result
+    attempt = attempt if isinstance(attempt, dict) else {}
+    verdict = attempt.get("status")
+    detail = "Check `orchestrator.py updates status`."
+    if verdict == "failed":
+        failures = attempt.get("failures")
+        timed = isinstance(failures, list) and any(
+            isinstance(item, dict) and item.get("kind") in ("timeout_outcome", "timeout_handler_sleep")
+            for item in failures
+        )
+        check = "The timeout check lacked proof." if timed else "A safety check failed."
+        detail = (f"{check} The result is cached. Inspect the evidence and fix the cause "
+                  "before rerunning `orchestrator.py updates verify antigravity --force`.")
+    elif verdict == "error":
+        detail = ("Verification could not finish. Check the saved error. The next request "
+                  "can retry verification once the error is an hour old.")
+    return f"{after} Gemini did not start. Automatic verification result: {status}. {detail}"[:400]
 
 
 def main(argv: Optional[list[str]] = None) -> int:
@@ -430,6 +447,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         "verify", help="Run verification probes on a CLI (antigravity)"
     )
     p_verify.add_argument("name", help="CLI to verify (antigravity)")
+    from antigravity_models import NEON, CARBON
+    p_verify.add_argument("--model", choices=(NEON, CARBON, "gemini-3.8-flash-high"), default=NEON)
     p_verify.add_argument(
         "--force", action="store_true", help="Force verification even if already attempted"
     )
@@ -491,7 +510,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             return 1
 
         try:
-            res = verify_and_publish(root=args.root, force=args.force)
+            res = verify_and_publish(root=args.root, force=args.force, model=args.model)
         except Exception as e:
             if args.json:
                 print(json.dumps({"status": "error", "error": str(e)}, indent=2))
@@ -504,7 +523,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         else:
             print(f"Antigravity verification: {res.get('status', 'unknown')}")
 
-        if res.get("status") in ("current", "passed", "published", "ok"):
+        if res.get("status") in ("current", "verified", "passed", "published", "ok"):
             return 0
         return 1
 

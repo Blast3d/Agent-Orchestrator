@@ -41,7 +41,8 @@ test('disabled bridge, changed model and oversized brief do not start inference'
   let calls = 0;
   const {call} = await setup(t, {async *runModel() { calls++; yield 'wrong'; }});
   for (const [task, status] of [[{...body, model: 'other'}, 409],
-    [{...body, prompt: 'x'.repeat(33000)}, 400], [{...body, timeout_seconds: 1}, 400]]) {
+    [{...body, prompt: 'x'.repeat(33000)}, 400], [{...body, timeout_seconds: 1}, 400],
+    [{...body, timeout_policy: 'unexpected'}, 400]]) {
     const response = await call('/task', task); assert.equal(response.status, status); await response.text();
   }
   const off = await setup(t, {isEnabled: () => false});
@@ -79,6 +80,7 @@ test('status is content-free and cannot dispatch a task', async t => {
   const status = await (await call('/status', null)).json();
   assert.equal(status.model.id, model.id);
   assert.equal(status.enabled, true);
+  assert.equal(status.timeout_policy, 'inactivity');
   assert.equal(status.token, undefined);
   assert.equal(status.prompt, undefined);
 });
@@ -87,4 +89,70 @@ test('a dropped provider stream has no success or failure terminal to release it
   const {call} = await setup(t, {async *runModel() { yield 'partial'; throw new Error('socket closed'); }});
   const events = (await (await call()).text()).trim().split('\n').map(JSON.parse);
   assert.equal(events.some(event => event.type === 'result'), false);
+});
+
+async function readThrough(reader, marker) {
+  let text = '';
+  while (!text.includes(marker)) {
+    const {done, value} = await reader.read();
+    assert.equal(done, false, 'Bridge stream ended before the expected event');
+    text += Buffer.from(value).toString('utf8');
+  }
+  return text;
+}
+
+test('verified answer text extends the requested inactivity window', async t => {
+  t.mock.timers.enable({apis: ['setTimeout']});
+  const progress = Promise.withResolvers();
+  const finish = Promise.withResolvers();
+  let aborted = false;
+  const {call} = await setup(t, {async *runModel(_prompt, signal) {
+    signal.addEventListener('abort', () => { aborted = true; }, {once: true});
+    yield 'first';
+    await progress.promise;
+    yield ' second';
+    await finish.promise;
+  }});
+  const response = await call('/task', {...body, timeout_policy: 'inactivity'});
+  const reader = response.body.getReader();
+  await readThrough(reader, 'first');
+  t.mock.timers.tick(8000);
+  progress.resolve();
+  await readThrough(reader, ' second');
+  t.mock.timers.tick(8000);
+  assert.equal(aborted, false);
+  finish.resolve();
+  const terminal = await readThrough(reader, '"is_error":false');
+  assert.match(terminal, /"result":"first second"/);
+});
+
+test('legacy calls keep a wall-clock deadline and blank deltas never extend inactivity', async t => {
+  for (const {policy, delta} of [
+    {delta: ' second'},
+    {policy: 'inactivity', delta: '   '},
+  ]) {
+    await t.test(policy || 'legacy', async t => {
+      t.mock.timers.enable({apis: ['setTimeout']});
+      const progress = Promise.withResolvers();
+      let aborted = false;
+      const {call} = await setup(t, {async *runModel(_prompt, signal) {
+        yield 'first';
+        await progress.promise;
+        yield delta;
+        await new Promise(resolve => signal.addEventListener('abort', () => {
+          aborted = true;
+          resolve();
+        }, {once: true}));
+      }});
+      const reader = (await call('/task', {...body, timeout_policy: policy})).body.getReader();
+      await readThrough(reader, 'first');
+      t.mock.timers.tick(8000);
+      progress.resolve();
+      await readThrough(reader, JSON.stringify(delta));
+      t.mock.timers.tick(2000);
+      assert.equal(aborted, true);
+      const {done} = await reader.read();
+      assert.equal(done, true);
+    });
+  }
 });

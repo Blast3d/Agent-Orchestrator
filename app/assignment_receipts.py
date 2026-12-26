@@ -57,8 +57,19 @@ def _read_json(path):
 
 
 def _contract(value):
-    if not isinstance(value, dict) or not _CONTRACT_KEYS <= set(value) or set(value)-_CONTRACT_KEYS-{'memory_query','memory_policy','memory_profile','memory_depth','timeout_seconds','codex_model','codex_effort','skill_plan_binding','model_tier','scoped'}:
+    from worker_models import supports_codex
+    if not isinstance(value, dict) or not _CONTRACT_KEYS <= set(value) or set(value)-_CONTRACT_KEYS-{'memory_query','memory_policy','memory_profile','memory_depth','memory_jev','timeout_seconds','codex_model','codex_effort','skill_plan_binding','model_tier','scoped','image'}:
         raise ValueError('Assignment contract must contain declared identity fields and supported optional settings')
+    if 'image' in value:
+        image = value['image']
+        references = image.get('references') if isinstance(image, dict) else None
+        if (value.get('worker') not in ('codex', 'gemini') or not isinstance(image, dict)
+                or set(image) != {'references'} or not isinstance(references, list) or len(references) > 8
+                or any(not isinstance(item, dict) or set(item) != {'path', 'sha256'}
+                       or not isinstance(item['path'], str) or not 1 <= len(item['path']) <= 1024
+                       or not isinstance(item['sha256'], str) or not _SHA.fullmatch(item['sha256'])
+                       for item in references)):
+            raise ValueError('Image task identity requires codex or gemini and hashed reference images')
     if 'model_tier' in value:
         tier = value['model_tier']
         if (value.get('worker') not in ('grok', 'gemini') or not isinstance(tier, dict)
@@ -79,8 +90,8 @@ def _contract(value):
                 or not isinstance(binding['context_sha256'], str) or not _SHA.fullmatch(binding['context_sha256'])):
             raise ValueError('Reviewed skill identity requires an exact plan and context fingerprint')
     if ('codex_model' in value or 'codex_effort' in value) and (
-            value.get('worker') != 'codex' or value.get('codex_model') not in ('gpt-6-astra', 'gpt-6-sol')
-            or value.get('codex_effort') not in ('low', 'medium', 'high')):
+            value.get('worker') != 'codex' or not supports_codex(
+                value.get('codex_model'), value.get('codex_effort'))):
         raise ValueError('Codex model identity is invalid')
     if 'memory_depth' in value:
         from brain_recall_budget import DEPTHS
@@ -96,6 +107,8 @@ def _contract(value):
             raise ValueError('Explicit timeout identity must be an integer')
     if 'memory_query' in value and (not isinstance(value['memory_query'], str) or not 1 <= len(value['memory_query'].strip()) <= 500):
         raise ValueError('Memory query identity must contain 1 to 500 characters')
+    if 'memory_jev' in value and (value['memory_jev'] is not True or 'memory_query' not in value):
+        raise ValueError('Explicit Jev ranking identity requires a memory query')
     if 'memory_policy' in value:
         from memory_usage import POLICIES
         if value['memory_policy'] not in POLICIES:
@@ -276,12 +289,18 @@ class AssignmentReceipts:
             errors = document.get('cleanup_errors', [])
             if not isinstance(errors, list) or any(not isinstance(item, dict) for item in errors):
                 raise AssignmentIncomplete('Canonical cleanup evidence is invalid')
-            # Codex tasks record their Codex model and effort in the same result fields.
-            model_keys = (('codex_model', 'codex_effort') if entry['contract']['worker'] == 'codex'
-                          else ('claude_model', 'claude_effort'))
-            for field, key in (('requested_model', model_keys[0]), ('requested_effort', model_keys[1]),
-                               ('require_brief_check', 'require_brief_check')):
-                if field in document and document[field] != entry['contract'][key]:
+            contract = entry['contract']
+            worker = contract['worker']
+            if worker == 'grok':
+                model = contract.get('model_tier', {'model': 'grok-4.6', 'effort': 'low'})
+            elif worker == 'gemini':
+                model = contract.get('model_tier', {'model': 'gemini-3.8-flash-high', 'effort': None})
+            else:
+                model = {'model': contract.get(worker + '_model'), 'effort': contract.get(worker + '_effort')}
+            fields = {'requested_model': model['model'], 'requested_effort': model['effort'],
+                      'require_brief_check': contract['require_brief_check']}
+            for field, expected_value in fields.items():
+                if field in document and document[field] != expected_value:
                     raise AssignmentIncomplete('Canonical worker settings do not match the assignment contract')
         return current
 
@@ -301,7 +320,7 @@ class AssignmentReceipts:
                 or any(x.get('step') in ('finish', 'canonical_save') for x in task.get('cleanup_errors', []))):
             raise AssignmentIncomplete('Predecessor execution or reservation is unresolved; a revision cannot start')
 
-    def claim(self, project_id, assignment_id, contract, metadata, revision_of=None):
+    def claim(self, project_id, assignment_id, contract, metadata, revision_of=None, *, prior_contract=None):
         """Return (current canonical task, reused); only a new claim creates a task."""
         _identifier(project_id, 'Project')
         _identifier(assignment_id, 'Assignment')
@@ -321,7 +340,10 @@ class AssignmentReceipts:
             index = self._index(path, project_id)
             entry = index['assignments'].get(assignment_id)
             if entry is not None:
-                if entry['contract'] != normalized or entry.get('revision_of') != revision_of:
+                # A changed default can recover an identical older claim. Fresh
+                # claims always use the new contract and bind its effective effort.
+                if (entry['contract'] not in (normalized, prior_contract)
+                        or entry.get('revision_of') != revision_of):
                     raise AssignmentConflict('Assignment key already represents a different contract; use an explicit new key')
                 if entry['state'] != 'claimed':
                     raise AssignmentIncomplete('Assignment creation was interrupted; inspect its intent before retrying')

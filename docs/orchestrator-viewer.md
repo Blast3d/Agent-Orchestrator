@@ -1,282 +1,179 @@
 # Orchestrator viewer
 
-Double-click **Open Orchestrator Viewer.cmd**, or run `python orchestrator.py viewer`.
-The launcher reuses one local server per workspace. It opens a browser page; it
-does not attach a console, resume a conversation or call a model.
+In OpenWhispr on Windows, select a **Mission Control** run and open
+**Run controls**. Conversation, Review, Worker details, Readiness and Settings
+reuse viewer forms with that run pinned. Older Workspace links open here too.
 
-The **Automatic orchestration** switch controls automatic startup for substantial
-work and defaults **Off**. Its setting survives restarts and is shared with the
-CLI (`python orchestrator.py automatic status|on|off`). Manual runs remain
-available, and existing runs keep their state. Routine questions, Git operations
-and other small tasks stay with the current agent even when automatic startup is
-On, unless you explicitly request orchestration. This switch does not control
-the separate background usage checks.
+Mission Control shows the lead recorded for the displayed run. Auto favors
+the selected lead among active runs updated within the last hour. Pin an
+older run to see its original coordinator. Changing **Lead for new runs**
+leaves existing ownership intact.
 
-The shared navigation at the top (**Orchestrator · Usage · Tasks · Memory ·
-Contributions · Experiments · System map**) is the same on every page. Its
-**Memory** link opens the memory dashboard on the selected project and run,
-starting that server if needed; Memory's **Orchestrator** link comes back to
-this viewer on the same run. The **Lead for new runs** chip links to the lead
-switch on this page. All pages stay on `127.0.0.1`.
+**Stale** means progress updates stopped. The displayed duration freezes
+at the last reliable observation. Check the original task before retrying.
+**Timed out** means the watchdog expired. **Rejected** records a review
+decision after the worker returned an answer.
 
-The **Bot readiness** panel at the top lists held bots with one plain sentence
-(what holds them and what to do next) and each bot's reading age, read from the
-last saved usage status. It never starts a usage check itself.
+Alternatively use **Open Orchestrator Viewer.cmd** or `python orchestrator.py viewer`.
+The browser reuses one local service per workspace without attaching or resuming.
+Enabled Brain scans may send eligible pairs to paid JEV. See
+[connection review](brain.md#find-and-review-connections).
 
-The run picker groups runs as **Current**, **Recent**, **Experiments** and
-**Archived**, and names each by its title, lead and last activity. A run that is
-not finished but has had no checkpoint for over 24 hours is marked "Idle since".
-**Lead last active** is the newest checkpoint or saved-conversation time;
-**Status checked** is only when this page last asked the provider.
+**Automatic orchestration** defaults Off and persists across restarts.
+`python orchestrator.py automatic status|on|off` controls substantial automatic work.
+Routine questions, Git and small tasks stay with the agent unless requested.
+Manual starts, existing runs and background usage checks remain independent.
+
+Navigation includes **Orchestrator**, **Tasks**, **Memory**, **Usage** and
+**More** (Contributions, Experiments, System map, Skill packs, Jev, Team mix).
+In narrow windows open the page name. Escape closes menus.
+Choose **Lead for new runs** separately from **Team mix** worker tiers.
+Scoped pages preserve project and run. Switching projects clears unrelated runs.
+
+**Bot readiness** explains holds, next actions and saved reading age without
+triggering checks. Run groups are **Current**, **Recent**, **Experiments** and
+**Archived**. Unfinished runs show **Idle since** after 24 hours without a
+checkpoint. **Lead last active** uses latest checkpoint or saved conversation.
+**Status checked** dates the provider query.
 
 ## Experiment runs
 
-Use **Experiments** in the shared navigation. Select an experiment, then one
-execution: for example, solo without memory or a team with supplied memories.
-Each view shows that execution's token usage by provider and worker, requested
-and reported models, contestant and helper counts, timing, memory receipts,
-individual prompts and responses, and initial/final checks. It refreshes every
-five seconds while visible. Several calls from one contestant do not mean
-several bots. Solo is one OpenAI contestant with zero helper agents; the
-coordinating ASTRA conversation and fixture authors are outside its scored usage.
+Choose **Experiments**, then an execution to inspect tokens by provider/worker,
+requested and reported models, contestants, helpers, timing, memory receipts,
+prompts, answers and checks. Viewing invokes no model.
 
-New benchmark runners register a separate child run, workspace and Brain scope
-for each condition and repetition, then execute one condition at a time.
-Normal and edge cases are **separate result sections within that execution**,
-sharing its usage total. They are not additional model runs. See
-[isolated experiment instructions](../benchmarks/ISOLATED_EXPERIMENTS.md) for
-the cold-first protocol, failure holds, and commands that invoke real models.
+Each new condition/repetition has its own child run, workspace and Brain scope.
+Executions run sequentially. Normal and edge checks share usage.
+Solo means one OpenAI contestant without helpers, regardless of call count.
+Coordinating ASTRA and fixture authors are outside scored usage.
+See [isolated experiments](../benchmarks/ISOLATED_EXPERIMENTS.md) before real calls.
 
-The older combined pilots are available as read-only condition views. Their
-recorded calls and totals are separated for inspection, but the viewer does
-not claim those original executions had separate run or memory scopes. Old
-checks without an explicit normal/edge tag remain **unclassified**. Original
-grades stay accessible when a documented correction exists; corrected checks
-cannot remove timing effects from incorrect feedback during the original run.
-
-Missing or unreconciled measurements display **Unknown**. Known partial token
-subtotals remain available, and failed or uncertain calls do not disappear from
-new execution totals. Setup usage is excluded and unmeasured. Account quota,
-estimated costs and token counts do not establish an additional charge or prove
-that work was free. Viewing results makes no model calls.
+Earlier combined pilots remain read-only with original scopes, unclassified
+checks and original grades alongside corrections. Corrections cannot undo
+feedback timing. New totals include failed/uncertain calls. Unknowns and
+partial subtotals stay visible. Setup usage is excluded and unmeasured.
+Quota, estimates and tokens cannot establish charges.
 
 ## Recorded work
 
-Choose a project run to see its recorded lead, saved objective, completed work,
-next steps and open jobs. The viewer refreshes every five seconds while visible.
-It follows changes to the selected run's coordinator, including a Fable handoff.
-Run completion and provider activity are shown separately: a completed run can
-still have an open provider session. A checkpoint is saved progress, not a live
-execution heartbeat.
+Visible runs and experiments refresh every five seconds. Pinned runs follow
+lead changes while preserving drafts, selections and dialogs. Use **Retry now**
+on connection errors. Automatic retries continue. Claude status, memory writes
+and service discovery run separately. A completed run can retain open sessions.
+Checkpoints record progress only.
 
-Healthy refreshes run quietly; the normal page shows **Auto-refresh on** instead
-of a flashing refresh button. **Retry now** appears if a connection fails, while
-automatic retries continue. A bookmarked run remains selected, including an old
-completed audit. Choose the current run to see its checkpoint and conversation;
-the viewer never switches the target of a conversation control silently.
+**Worker activity** shows collection, reservation, execution, saving,
+reconciliation, measured timings, retries, deadlines and review receipts.
+Explicit run bindings override legacy job, run-named project or output-path
+matches. Sharing a Brain project alone never qualifies.
+Completed jobs collapse. **Local memory saves** lists import receipts separately
+from provider/Jev activity. Import time measures capture only.
 
-**Worker activity** separates quota collection, reservation, provider execution,
-result saving and quota reconciliation. It shows measured elapsed time, completed
-phase durations, provider progress/retries, the configured deadline and the memory
-receipt after review. No percentage is invented for work whose completion cannot
-be measured. Only workers linked to the selected run appear; sharing a Brain
-project does not mix activity from different runs. Older tasks can still match an
-explicit job ID, a project named after the run, or an output path inside that run.
-An explicit different run binding takes precedence over a legacy output path.
-Completed workers are collapsed, and the deadline column appears only when a
-worker has a recorded deadline. Local reviewed-artifact captures appear separately
-under **Local memory saves**, with their receipt, memory count and saved time.
-They are not worker executions or Jev calls; their short import time is not a
-task duration. Historical tasks and evidence stay in their original runs and inbox.
-
-Native agents show saved session spans, latest-turn durations and
-update times when their exact parent and child records can be verified in local
-Codex metadata. Session spans include pauses between follow-ups. Their completion
-state still comes from the coordinator; saved updates do not prove current
-execution. Native agents have no enforced dispatcher deadline. Missing or
-unverified records have a visible reason. The panel reads bounded,
-scoped metadata and does not display worker drafts or private reasoning.
-
-Claude status collection runs in the background; a slow or unavailable CLI does
-not block saved checkpoint/history reads. Memory writes are polled separately
-from sibling-service discovery, with visible connection errors and request
-deadlines. Automatic refresh preserves open dialogs, draft input and selection.
-The navigation keeps both the exact run and its selected memory project, including
-a project with no memories yet. Switching projects drops an unrelated old run.
+Native timings require verified local Codex parent/child metadata.
+Spans include pauses. Coordinator records determine completion.
+Missing links have explanations. Native agents lack dispatcher deadlines.
+Parent IDs survive handoffs for timing without binding history. Older runs
+may use verified original-parent bindings.
 
 ## Conversation and interaction
 
-The conversation panel reads saved user and assistant messages from the exact
-provider session. **Load older messages** retrieves earlier pages, including
-history that is no longer visible in the terminal. **Jump to latest** returns to
-the newest loaded message. This view does not take over a console attached in
-another window. Closing the browser leaves the provider session alone.
+Read exact-session messages with **Load older messages** and **Jump to latest**.
+Closing the browser leaves sessions running.
 
-For a Claude lead (Opus 5.5), **Connect to lead** opens **Open Claude console**, which runs `claude attach` for the selected
-background session. Send messages and answer permission or account prompts in
-that console. The button is deliberate: attachment can move the session out of
-another console window, and an ended session may need recovery in Claude.
-Normal provider permissions and spending choices remain in effect. The viewer
-does not approve requests or enable usage credits. Known waiting states appear
-as an attention banner; the exact approval dialog is in the console.
+For Claude Opus 5.5, **Connect to lead → Open Claude console** runs
+`claude attach` and may displace another console. Reply and handle prompts
+there. The viewer flags known waits without approving actions or credits.
+Unavailable, ended, unlisted or conflicting sessions disable attachment with
+a reason. Mapped history remains accessible. Never substitute another session.
+For direct attachment use `python orchestrator.py watch --run RUN_PATH`.
 
-If live status cannot be read, the session ended, or it no longer appears in
-Claude's listing, the viewer retains locally mapped history and disables
-attachment. The reason appears below the button rather than only in a tooltip.
-Conflicting session/workspace metadata also disables it. A specific run never
-falls back to a newer, unrelated Claude session. `Watch Fable Coordinator.cmd` (legacy name)
-still opens a console directly; prefer the viewer when choosing among runs.
-
-The **Lead orchestrator** switch at the top chooses Claude, ASTRA or Sol for new
-runs (see [coordinator handoffs](coordinator-handoff.md)). A Codex lead (ASTRA or
-Sol) has no console; its saved conversation can be viewed after an explicit binding:
+[Lead choices](coordinator-handoff.md) include Claude, ASTRA, Sol, Neon
+and Carbon. Bind ASTRA or Sol history to an existing transcript explicitly.
 
 ```powershell
 python orchestrator.py viewer --run RUN_NAME --bind-codex-session EXACT_CONVERSATION_UUID
 python orchestrator.py viewer --run RUN_NAME
 ```
 
-The binding is local and invalidates when the recorded lead identity changes.
-The conversation UUID must match an existing Codex transcript. For a conversation
-started in VS Code, **Open Codex conversation** opens that exact conversation in
-the installed Codex extension using its verified local conversation link. It does
-not submit a message or start another model turn. Replies and approvals stay in
-Codex. Other Codex application sources, a missing binding, or an unsupported
-installation have a visible explanation below the disabled button. Each click
-rechecks the selected lead and provider identity so a handoff cannot open an
-unrelated session. This viewer does not provide its own Codex chat transport.
+Changing lead identity invalidates local binding. **Open Codex conversation**
+rechecks identity then opens the exact supported VS Code extension link.
+Reply and approve inside Codex. Unsupported sources/installations or missing
+bindings disable the control. No message is sent.
 
-New runs initialized from Codex save the current parent conversation ID as timing
-lineage. It remains valid across lead handoffs but does not automatically bind
-conversation history. Older runs can resolve native timing from a verified viewer
-binding to their original parent; unlinked runs retain explained missing values.
-
-For another project, use `--root C:\path\to\PROJECT --run RUN_NAME`. The run
-must be inside that project's `.orchestration` directory. Bookmark the selected
-run's URL, or reopen it using the command; the port can change after a restart.
+For another project append `--root C:\path\to\PROJECT --run RUN_NAME`.
+Runs must reside under its `.orchestration`. Bookmark the URL or rerun after
+port changes.
 
 ## Run review and acceptance
 
-The **Run review and acceptance** panel uses the selected run's saved records.
-**Refresh saved evidence** reloads that panel; ordinary conversation refreshes
-preserve its unsaved checklist and review input.
+**Refresh saved evidence** reloads this panel. Conversation refreshes preserve drafts.
 
-**Family coverage preview** derives families from accepted canonical tasks,
-their observed models and retained contribution allocations. Native lead credit
-requires the exact run's reviewed capture evidence. An actor name alone adds no
-credit. This preview makes no provider calls and does not perform closeout;
-closeout still verifies reviews, memory receipts, source proofs and audits.
-
-**Recovery evidence** shows uncertain tasks' saved PID, local termination,
-bounded progress and reservation state, followed by the evidence to check before
-another attempt. A saved local stop cannot establish whether remote provider
-execution stopped. This panel cannot release a reservation or retry a task.
-
-Use **Ranked acceptance checklist** to add outcomes, move them into priority
-order and choose pending, working or verified. **Save checklist** persists that
-exact order. Verified requires at least one existing evidence file inside the
-selected run, such as `review/test-report.json`. Each saved reference records its
-file hash; changed or missing evidence displays as pending on the next read.
-Checklist progress leaves coordinator status, memory and family credit alone.
-
-**Accept task with curated knowledge** lists successfully executed tasks awaiting
-review. Open **Saved task answer**, check its brief and evidence, then enter your
-name, a substantive review explanation, and supported candidate or bundle JSON.
-The answer preview is limited to 12,000 characters; use the scoped Task Inbox to
-read a longer answer before reviewing. A candidate example is:
+- **Family coverage preview** checks accepted task models and credited
+  allocations. Native lead credit requires reviewed exact-run capture.
+  Closeout independently verifies receipts, sources and audits.
+- **Recovery evidence** lists PID, local stop, progress and reservation.
+  Verify remote termination separately. This panel cannot release or retry.
+- **Ranked acceptance checklist** — Order outcomes, mark pending, working
+  or verified, then **Save checklist**. Verification needs hashed evidence
+  inside the run, e.g. `review/test-report.json`. Missing or changed evidence
+  reads pending. Checklist edits leave coordinator, memory and credit unchanged.
+- **Accept task with curated knowledge** — Check **Saved task answer** against
+  brief and evidence. Beyond 12,000 characters use scoped Tasks. Supply reviewer,
+  substantive explanation and candidate JSON or [Brain bundle](brain.md)
+  with unique `memories` keys and optional relations.
 
 ```json
 {"kind":"fact","title":"Reviewed finding","content":"The specific verified knowledge to retain."}
 ```
 
-A bundle uses `memories` with unique `key` values and may include the supported
-relations described in [Brain](brain.md). Validation preserves the task's project
-and local user. Invalid fields leave the task unaccepted. A changed canonical
-answer requires a reload. Acceptance and memory capture have separate outcomes:
-read the actual memory receipt shown after review, including any capture error.
-This form never starts a model.
+Invalid fields prevent acceptance. Reload changed answers. Inspect memory receipts
+separately after acceptance. This form invokes no model.
 
-**Dispatch invocation receipts** shows assignment reuse only when an actual
-dispatch invocation saved that receipt. It includes the original job and creation
-time, the new invocation time and the fact that no new inference was sent.
-Original task bytes and timing remain authoritative; old task labels alone are
-not treated as reuse receipts.
+**Dispatch invocation receipts** document actual reuse, original job/time and
+invocation time without inference. Canonical timing stands.
+**Attach existing voice request** links an exact ID from up to 100 recent
+project rows. Only metadata persists. No transcripts, sends or replay.
+**Tasks** scopes search/comparison to run and project. **Show all tasks**
+opens global history.
 
-**Attach existing voice request** lists up to 100 recent metadata rows from the
-selected run's project. Select the exact request ID and attach it deliberately.
-Attachments persist for that run and remain visible after refresh. This action
-copies metadata only; it neither copies transcripts nor sends or replays a request.
+### Local API
 
-Checklist saves, curated reviews and voice attachments require the current
-run's owner, session and integer generation. A handoff or stale browser tab is
-rejected. Every action retains the viewer's loopback, token and same-origin checks.
-If a write times out, inspect saved evidence before deciding whether to try again.
+`GET /api/operator?run=RUN_ID` reads evidence. Authenticated same-origin writes
+need current `run_id`, `owner`, `session` and integer `generation`. Stale tabs
+fail. Inspect saved evidence after timeouts.
 
-The **Tasks** navigation link carries the selected project and run into Inbox.
-Its search and comparison operate only on that scoped dataset; the scope appears
-above the tasks. **Show all tasks** deliberately opens the global saved-task view.
-Shared navigation keeps project and run selection across pages.
-
-The local adapter API is `GET /api/operator?run=RUN_ID` and authenticated,
-same-origin `POST /api/checklist`, `/api/task-review`, `/api/voice-attach`.
-All mutations include `run_id`, `owner`, `session` and `generation`.
-Checklist items are `{id,title,state,evidence}` in rank order: up to 100 unique
-IDs (60 characters), 160-character titles, and twelve run-relative evidence
-files per item, each at most 2 MiB. The whole saved checklist is at most 64 KiB.
-Task reviews additionally include `job_id`, the displayed `source_sha256`,
-`reviewer`, `note` and `curated_payload`. Voice attachments include `project_id`
-and an existing `request_id` from that project's journal metadata.
-
-For a disposable browser check, run `python tests/operator_viewer_fixture.py`.
-It prints a viewer URL backed entirely by temporary synthetic runs, tasks and
-voice metadata, with one local proof file at `review/browser-proof.txt`.
-Closing the fixture removes its temporary data. Automated HTTP and storage
-checks live in `tests/test_run_operations.py`; synthetic evidence does not
-establish live provider participation or audibility.
+| Endpoint | Additional fields and limits |
+|---|---|
+| `POST /api/checklist` | Ordered `{id,title,state,evidence}`, 100 unique IDs (60 characters), 160-character titles, twelve run-relative files per item (2 MiB each), 64 KiB saved total |
+| `POST /api/task-review` | `job_id`, displayed `source_sha256`, `reviewer`, `note`, `curated_payload` |
+| `POST /api/voice-attach` | `project_id` and existing journal `request_id` |
 
 ## Storage and privacy
 
-The service binds to `127.0.0.1`, uses per-instance API tokens and same-origin
-checks, and sends no transcript data to a model or remote service. It reads
-existing provider transcripts instead of copying them into another database.
-Each history request reads at most 512 KiB plus a small identity check and
-returns up to 40 visible messages. Oversized or malformed records have explicit
-notices, and older-page cursors continue advancing. Provider retention still
-controls whether old history exists.
-
-Tool inputs/results, private reasoning and binary attachments are omitted;
-images have a placeholder directing you to the original session. Message text
-is rendered literally, including any HTML. This is a readable conversation
-view, not a complete terminal or audit-log export. The viewer adds only a small
-runtime instance record and optional per-run Codex binding. It neither launches
-local models nor installs Graphiti.
+`127.0.0.1` uses per-instance tokens and origin checks. History reads existing
+provider transcripts locally, retaining only runtime metadata and optional Codex
+binding. Provider retention governs availability. Each page reads up to 512 KiB
+plus identity checks and returns up to 40 messages. Paging advances past flagged
+malformed/oversized records. Text renders literally. Images show placeholders.
+Tool data, private reasoning and binary attachments stay out.
 
 ## Validation
 
-Launcher lesson, verified September 9, 2026: a button request can succeed while
-VS Code never receives the conversation link. Codex extension tools inherit
-`ELECTRON_RUN_AS_NODE=1`, which makes `Code.exe` reject GUI arguments. The opener
-clears that variable for its child process and reports an early nonzero exit.
-Tests cover both behaviors; the repair run's `review/live-codex-interaction.json`
-records actual receipt of the exact URI in the installed extension log. When
-changing an editor launcher, verify delivery as well as successful process creation.
+Run `python tests/operator_viewer_fixture.py` for a disposable browser URL with
+synthetic tasks, voice metadata and `review/browser-proof.txt`. See
+`tests/test_run_operations.py` for HTTP/storage checks. Fixtures establish
+neither live participation nor audible output.
 
-Synthetic tests cover exact session resolution, ended-session history, conflicting
-identities, stale attachment requests, append-safe paging, replacement/truncation,
-oversized records, Unicode, HTTP access checks, and Windows junction escapes.
-Browser fixtures cover direct run links, older messages, safe text rendering,
-mobile layout and explicit attachment only. Live checks read the existing Fable
-memory-closeout session and the current ASTRA transcript without attaching or
-starting another model. The provider-specific control repair additionally checks
-the Codex conversation link through the live dashboard and installed extension;
-its run report distinguishes a launch request from observed URI delivery. See
-each viewer run's `review/validation.md` for final
-counts and limits. A new quota-triggered takeover was not forced for this test.
+On 2026-09-09, `Code.exe` rejected GUI arguments inherited with
+`ELECTRON_RUN_AS_NODE=1`. Clear it for the child, detect early failures and
+verify actual URI delivery in extension logs (`review/live-codex-interaction.json`).
+Synthetic checks cover session identity, paging, Unicode, junctions, access,
+safe rendering, mobile layout and explicit attachment. Historical live Claude
+and ASTRA reads avoided takeover. See per-run `review/validation.md`.
 
 ## Manual usage monitor
 
-The **Background usage checks** switch in the Bot readiness panel turns
-background account allowance checks on or off. It works without selecting a run. Opening the viewer
-only reads its status. **Stopping** lasts until an active quota check ends; an old
-saved PID is never displayed as a running monitor. Turn it off when you finish
-coding. Closing the viewer leaves the current setting in effect until sign-out.
+Toggle **Bot readiness → Background usage checks** without selecting a run.
+Opening only reads status. **Stopping** waits for active checks. Stale PIDs
+do not indicate activity. Switch off after coding. Closing the viewer leaves
+monitoring enabled until sign-out.

@@ -40,7 +40,7 @@ class StorageBudget:
     disables the early optional-write hold, while preserving both hard caps.
     """
 
-    def __init__(self, root, brain_limit_bytes=GIB, total_limit_bytes=2 * GIB,
+    def __init__(self, root, brain_limit_bytes=GIB, total_limit_bytes=16 * GIB,
                  recovery_reserve_bytes=16 * MIB, throttle_fraction=0.8,
                  max_reservations=1024, max_state_bytes=256 * 1024,
                  max_scan_entries=1_000_000):

@@ -16,10 +16,11 @@ _OFFICIAL = {
     "grok": "xAI",
     "gemini": "Google",
 }
-_LEAD_OWNERS = {"astra": "OpenAI", "sol": "OpenAI", "fable": "Anthropic"}
+_LEAD_OWNERS = {"astra": "OpenAI", "sol": "OpenAI", "fable": "Anthropic", "neon": "Google", "carbon": "Google"}
 _CROSS = {
     "OpenAI": ("claude", "grok", "gemini"),
     "Anthropic": ("codex", "grok", "gemini"),
+    "Google": ("codex", "claude", "grok"),
 }
 _ROTATION = ("gemini", "grok", "codex", "claude")
 _ALL_FAMILIES = ("OpenAI", "Anthropic", "xAI", "Google")

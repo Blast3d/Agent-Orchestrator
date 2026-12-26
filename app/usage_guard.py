@@ -203,7 +203,7 @@ class Guard:
             yield data
             write_json(path, data)
 
-    def observe(self, windows, provider, complete=False, memberships=None):
+    def observe(self, windows, provider, complete=False, memberships=None, *, complete_bucket_map=False):
         checked = []
         identities = set()
         for item in windows:
@@ -250,7 +250,14 @@ class Guard:
                 for worker, keys in memberships.items():
                     # Retain previously applicable pools as required if a partial
                     # report omits them; their missing readings will hold admission.
-                    prior = dynamic.get(worker, self.policy['worker_pools'].get(worker, []))
+                    configured = self.policy['worker_pools'].get(worker, [])
+                    prior = dynamic.get(worker, configured)
+                    if complete and complete_bucket_map and provider == worker and provider in ('codex', 'claude'):
+                        # The complete official reading enumerates today's applicable meters.
+                        # Keep any newer observations that arrived while this read was in flight.
+                        newer = {key for key in prior if key in data['windows']
+                                 and instant(data['windows'][key]['observed_at']) > snapshot_at}
+                        prior = set(configured) | newer
                     dynamic[worker] = sorted(set(prior) | set(keys))
                     for reservation in data['reservations'].values():
                         if reservation['worker'] == worker:
@@ -309,7 +316,8 @@ class Guard:
                        if key in r['pools'] and (not r.get('finished_at') or instant(r['finished_at']) >= observed)
                        and not (r.get('created_at') and instant(r['created_at']) < since))
             available = max(0, window['remaining_pct'] - held)
-            result['windows'].append({'id': key, 'remaining_pct': round(window['remaining_pct'], 2),
+            result['windows'].append({'id': key, 'remaining_pct': window['remaining_pct'],
+                                      'displayed_used_pct': window.get('displayed_used_pct'),
                                       'reserved_pct': round(held, 2), 'available_pct': round(available, 2),
                                       'reset_at': window.get('reset_at'), 'reset_display': window.get('reset_display'),
                                       'observed_at': window['observed_at'], 'max_age_seconds': window['max_age_seconds'],
@@ -341,9 +349,15 @@ class Guard:
                 jobs.add(match.group(1))
         return sorted(jobs)
 
-    def check(self, worker, size='small', reserve=False, task=None):
+    def check(self, worker, size='small', reserve=False, task=None, *, lead_threshold=None):
         with self.state() as data:
             result = self.evaluate(data, worker, size)
+            if lead_threshold is not None and result['allowed']:
+                from quota_admission import lead_remaining
+                remaining = lead_remaining(result, advisory=self.policy.get('quota_admission_mode') == 'advisory')
+                if remaining is not None and remaining <= lead_threshold:
+                    result.update(allowed=False, status='held')
+                    result['reasons'].append('Receiving lead is also at the handoff threshold')
             if reserve and result['allowed']:
                 if not task:
                     raise ValueError('A reservation requires a task label')
@@ -483,6 +497,7 @@ class Guard:
     def _refresh_one(self, target):
         poll_started = stamp()
         memberships = None
+        complete_bucket_map = False
         if target == 'antigravity':
             exe = Path.home() / 'AppData/Local/agy/bin/agy.exe'
             env = os.environ.copy()
@@ -521,15 +536,21 @@ class Guard:
                 raise RuntimeError(quota_reader_failure(response.stdout))
             payload = json.loads(response.stdout)
             windows = payload['windows']
+            memberships = {target: [window['id'] for window in windows]}
+            if target == 'codex':
+                complete_bucket_map = payload.get('complete_bucket_map') is True
+            elif target == 'claude':
+                complete_bucket_map = (payload.get('provider') == 'claude' and payload.get('status') == 'ok'
+                                       and payload.get('no_model_calls') is True
+                                       and set(POOLS['claude']).issubset(memberships['claude']))
             for window in windows:
                 # A reply received after job completion can still describe
                 # a snapshot requested before completion. Use the earlier time.
                 if instant(window['observed_at']) > instant(poll_started):
                     window['observed_at'] = poll_started
-            memberships = {target: [window['id'] for window in windows]}
         else:
             raise ValueError('No automatic reader for this provider')
-        self.observe(windows, target, complete=True, memberships=memberships)
+        self.observe(windows, target, complete=True, memberships=memberships, complete_bucket_map=complete_bucket_map)
         return {'ok': True, 'windows': [w['id'] for w in windows]}
 
     def status(self):

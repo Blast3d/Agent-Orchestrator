@@ -11,19 +11,21 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root', type=Path, default=ROOT)
     subs = parser.add_subparsers(dest='action', required=True)
-    for action in ('catalog', 'plans', 'recommend', 'review', 'show', 'context', 'use', 'feedback'):
+    for action in ('catalog', 'plans', 'recommend', 'preview', 'review', 'show', 'context', 'use', 'feedback'):
         sub = subs.add_parser(action)
         sub.add_argument('--project', required=True)
-        if action in ('show', 'context', 'review'):
+        if action in ('show', 'context', 'preview', 'review'):
             sub.add_argument('--plan', required=True)
         if action in ('use', 'feedback'):
             sub.add_argument('--job', required=True)
         if action == 'recommend':
             sub.add_argument('--task', required=True)
             sub.add_argument('--jev', action='store_true', help='Explicit billed JEV recommendation; default is manual')
-        if action == 'review':
+        if action in ('preview', 'review'):
             sub.add_argument('--skill', action='append', required=True)
             sub.add_argument('--manifest', required=True)
+        if action == 'review':
+            sub.add_argument('--context', help='Require the SHA-256 returned by preview')
         if action in ('review', 'feedback'):
             sub.add_argument('--reviewer', required=True)
             sub.add_argument('--note', required=True)
@@ -39,10 +41,13 @@ def main(argv=None):
             result = flow.plans(args.root, args.project)
         elif args.action == 'recommend':
             result = flow.recommend(args.root, args.project, args.task, jev=args.jev)
+        elif args.action == 'preview':
+            result = flow.preview(args.root, args.project, args.plan, args.skill, args.manifest)
         elif args.action == 'review':
-            result = flow.review(args.root, args.project, args.plan, args.skill, args.manifest, args.reviewer, args.note)
+            result = flow.review(args.root, args.project, args.plan, args.skill, args.manifest, args.reviewer,
+                                 args.note, expected_context_sha256=args.context)
         elif args.action == 'show':
-            result = flow.get_plan(args.root, args.project, args.plan)
+            result = flow.dashboard_plan(args.root, args.project, args.plan)
         elif args.action == 'context':
             result = flow.delivery(args.root, args.project, args.plan)
         elif args.action == 'use':

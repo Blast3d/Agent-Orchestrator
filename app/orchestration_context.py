@@ -47,6 +47,8 @@ def selected_run(args):
     explicit = getattr(args, 'run', None)
     if explicit:
         return Path(explicit).resolve()
+    if not getattr(args, 'output', None):
+        return None
     # An output inside a run is already an explicit assignment of that scope.
     for parent in Path(args.output).resolve().parents:
         if parent.parent.name == '.orchestration':
@@ -66,6 +68,9 @@ def verify_run_startup(args, operating):
         receipt = read_object(run / 'startup-context.json')
         identity = receipt.get('coordinator', {})
         coordinator.require_owner(state, identity.get('owner'), identity.get('session'), identity.get('generation'))
+        expected = getattr(args, 'expected_lead', None)
+        if expected is not None and expected != identity:
+            raise ValueError('This assignment belongs to a different lead session or generation.')
         policy = validate_plan(receipt.get('provider_policy'), state['owner'])
         policy_text = json.dumps(policy, sort_keys=True)
         if hashlib.sha256(policy_text.encode('utf-8')).hexdigest() != receipt.get('provider_policy_sha256'):
@@ -85,8 +90,16 @@ def verify_run_startup(args, operating):
                 or saved.get('sha256') != operating['sha256']
                 or hashlib.sha256(saved.get('context', '').encode('utf-8')).hexdigest() != operating['sha256']):
             raise ValueError('Startup context no longer matches this run, project, or guide')
-        return {'run_id': run.name, 'run_path': str(run), 'coordinator': identity,
-                'operating_sha256': operating['sha256'], 'provider_policy': policy}
+        binding = {'run_id': run.name, 'run_path': str(run), 'coordinator': identity,
+                   'operating_sha256': operating['sha256'], 'provider_policy': policy}
+        # The verified startup is scoped to this exact owner, session and generation.
+        if receipt.get('native_readback_session'):
+            binding['native_readback_session'] = receipt['native_readback_session']
+        elif (identity['owner'] in ('astra', 'sol') and identity['session'] == run.name
+              and not state.get('history') and not state.get('worker_sessions')
+              and manifest.get('native_parent_session_id')):
+            binding['native_readback_session'] = manifest['native_parent_session_id']
+        return binding
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         raise OperatingContextError('Run startup is missing or stale. Run orchestrator.py start --run with the current lead identity before dispatch. ' + str(error)) from error
 

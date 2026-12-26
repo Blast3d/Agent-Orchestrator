@@ -8,7 +8,8 @@ import re
 import time
 
 from task_store import timestamp, write_json
-from task_progress_view import _bounded_read, _read_progress, _contained_file
+from task_progress_view import (_bounded_read, _read_progress, _contained_file,
+                                apply_recorded_timing, stale_execution)
 
 PHASES = frozenset(('preparing', 'memory_lookup', 'quota_refresh', 'quota_reservation',
     'provider_execution', 'saving_result', 'quota_reconciliation', 'exporting',
@@ -107,11 +108,15 @@ def snapshot(root, run_id, *, home=None):
               'checked_at': checked.isoformat(), 'task_count': 0, 'truncated': False}
     if not isinstance(run_id, str) or not RUN.fullmatch(run_id):
         return output
-    run = root / '.orchestration' / run_id
-    manifest = _json(run / 'run.json', root)
-    if not manifest:
+    from viewer_runs import ViewerRuns
+    try:
+        run = ViewerRuns(root, home).resolve(run_id)
+    except (OSError, ValueError):
         return output
-    coordinator = _json(run / 'coordinator.json', root)
+    manifest = _json(run / 'run.json', run)
+    if not manifest or manifest.get('run_id', run_id) != run_id:
+        return output
+    coordinator = _json(run / 'coordinator.json', run)
     explicit = set()
     jobs = list(manifest.get('tasks', [])) if isinstance(manifest.get('tasks'), list) else []
     checkpoint = coordinator.get('checkpoint', {})
@@ -176,11 +181,13 @@ def snapshot(root, run_id, *, home=None):
         created = _instant(data.get('created_at'))
         finalized = _instant(data.get('finalized_at'))
         elapsed = max(0, ((finalized or checked) - created).total_seconds()) if created else None
-        timeout = data.get('timeout_seconds')
-        deadline = None
-        if started and _number(timeout) and 0 < timeout <= 86400:
-            deadline = (started + timedelta(seconds=timeout)).isoformat()
         progress = _read_progress(folder.name, root / 'runtime/workspaces', [])
+        apply_recorded_timing(progress, data)
+        timeout = progress.get('timeout_seconds')
+        deadline = None
+        if (progress.get('timeout_policy') != 'inactivity' and started
+                and _number(timeout) and 0 < timeout <= 86400):
+            deadline = (started + timedelta(seconds=timeout)).isoformat()
         updates = [_instant(activity.get('updated_at')), _instant(progress.get('saved_at')),
                    finalized, _instant(data.get('ended_at')), started, created]
         updated = max((value for value in updates if value), default=None)
@@ -189,6 +196,13 @@ def snapshot(root, run_id, *, home=None):
             'failed': 'Task failed; inspect its canonical task record.',
             'awaiting_review': 'Answer is saved; a named reviewer must check it.',
             'accepted': 'Review accepted.', 'rejected': 'Review rejected.'}.get(status)
+        if status == 'recovery_required' and progress.get('process_status') == 'idle_timeout':
+            reason = 'The inactivity limit was reached. Its reservation remains held for reconciliation.'
+        stale = stale_execution(data, progress, checked)
+        if stale:
+            status = phase = 'stale'
+            elapsed, reason = stale
+            deadline = None
         from memory_usage import summary as memory_use_summary
         use = memory_use_summary(data)
         use['feedback'].pop('note',None)
@@ -214,7 +228,7 @@ def snapshot(root, run_id, *, home=None):
             native[name] = job
     native_report = {'agents': {}, 'status': 'unavailable', 'reason': 'No Codex parent session is linked to this run.'}
     if native:
-        binding = _json(run / 'viewer-session.json', root, 16384)
+        binding = _json(run / 'viewer-session.json', run, 16384)
         parent = manifest.get('native_parent_session_id')
         if not parent and (binding.get('provider') == 'codex' and binding.get('owner') == coordinator.get('owner')
                            and binding.get('session') == coordinator.get('session')):

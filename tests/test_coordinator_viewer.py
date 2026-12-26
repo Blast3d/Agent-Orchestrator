@@ -485,12 +485,55 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(provider['name'], 'Codex / Sol')
         self.assertFalse(provider['can_attach'])
         self.assertIn('claim', provider['history_note'])
+        for status, expected in [('submitted', 'console was opened'), ('uncertain', 'launch is uncertain'),
+                                 ('launching', 'launch intent')]:
+            state['handoff']['launch'] = {'status': status}
+            provider = self.store.provider(state)
+            self.assertIn(expected, provider['history_note'])
+            self.assertEqual(provider['status'], 'awaiting claim')
 
     def test_run_identifiers_cannot_read_other_directories(self):
         for identifier in ('../outside', str(self.run), self.run.name + '/../outside', '.', ''):
             with self.subTest(identifier=identifier):
                 with self.assertRaises((ValueError, FileNotFoundError)):
                     self.store.detail(identifier)
+
+    def test_helper_teams_are_summarized_in_detail_and_cli_updates_strip_paths(self):
+        team_dir = self.run / 'helper-teams' / 'plan-one'
+        team_dir.mkdir(parents=True)
+        (team_dir / 'plan.json').write_text(json.dumps({
+            'id': 'plan-one', 'parent': 'gemini', 'children': [{'id': 'c1', 'worker': 'claude'}]
+        }), encoding='utf-8')
+        (team_dir / 'status.json').write_text(json.dumps({
+            'plan': 'plan-one', 'status': 'awaiting_review'
+        }), encoding='utf-8')
+        (team_dir / 'team-result.json').write_text(json.dumps({
+            'plan': 'plan-one', 'review_status': 'pending', 'response': 'Synthesized helper answer.',
+            'jobs': [{'stage': 'synthesis', 'worker': 'gemini', 'job_id': 'a' * 32, 'observed_model': 'gemini-4-neon-xhigh'}]
+        }), encoding='utf-8')
+        detail = self.store.detail(self.run.name)
+        self.assertEqual(len(detail['helper_teams']), 1)
+        team = detail['helper_teams'][0]
+        self.assertEqual((team['plan'], team['status'], team['parent'], team['children_count']),
+                         ('plan-one', 'awaiting_review', 'gemini', 1))
+        self.assertIsNone(team['selected_count'])
+        plan = json.loads((team_dir / 'plan.json').read_text(encoding='utf-8'))
+        plan['selected_children'] = []
+        (team_dir / 'plan.json').write_text(json.dumps(plan), encoding='utf-8')
+        self.assertEqual(self.store.detail(self.run.name)['helper_teams'][0]['selected_count'], 0)
+        self.assertEqual(team['jobs'][0]['observed_model'], 'gemini-4-neon-xhigh')
+        self.assertIn('Synthesized helper answer.', team['response_preview'])
+        fake_cli = {'clis': {'antigravity': {'path': 'C:\\secret\\agy.exe', 'installed': True,
+                    'version': '1.5.3', 'verified_version': '1.5.3', 'state': 'current', 'action': 'Up to date'}},
+                    'model_calls': 0}
+        with patch('cli_updates.status', return_value=fake_cli) as status_fn:
+            first = self.store.cli_updates()
+            second = self.store.cli_updates()
+            refreshed = self.store.cli_updates(force=True)
+        self.assertEqual(status_fn.call_count, 2)
+        self.assertNotIn('path', first['clis']['antigravity'])
+        self.assertEqual((first['clis']['antigravity']['state'], second['model_calls'], refreshed['model_calls']),
+                         ('current', 0, 0))
 
     def test_cli_failure_is_reported_without_opening_another_session(self):
         def failed_collector():
@@ -643,7 +686,8 @@ class HTTPTests(unittest.TestCase):
             status, _, body = self.request(path='/api/lead')
             self.assertEqual((status, json.loads(body)['lead']), (200, 'astra'))
             reader.assert_called_once_with()
-            for payload in ({}, {'lead': 'fable'}, {'lead': 1}, {'lead': 'sol', 'extra': True}):
+            for payload in ({}, {'lead': 'fable'}, {'lead': 1}, {'lead': 'sol', 'extra': True},
+                            {'model': 'claude-opus-5-6'}, {'lead': 'claude', 'model': None}):
                 with self.subTest(payload=payload):
                     self.assertEqual(self.request('POST', '/api/lead', payload=payload)[0], 400)
             self.assertEqual(self.request('POST', '/api/lead', payload={'lead': 'sol'}, authorized=False)[0], 403)
@@ -653,6 +697,8 @@ class HTTPTests(unittest.TestCase):
             status, _, body = self.request('POST', '/api/lead', payload={'lead': 'sol'})
             self.assertEqual((status, json.loads(body)['lead']), (200, 'sol'))
             change.assert_called_once_with('sol')
+            self.request('POST', '/api/lead', payload={'lead': 'claude', 'model': 'claude-opus-5-6'})
+            change.assert_called_with('claude', model='claude-opus-5-6')
         self.assertEqual(self.store.opened, [])
 
     def test_monitor_reads_do_not_launch_and_mutations_require_valid_intent(self):
@@ -787,8 +833,22 @@ class HTTPTests(unittest.TestCase):
         page = self.request(authorized=False)[2]
         self.assertIn('id="crumb-brain"', page)
         self.assertIn("'/memory'+(scope.size?'#'+scope:'')", page)
+        self.assertIn("for (const page of ['skills','jev'])", page)
+        self.assertIn("link.href='/'+page+(scope.size?'#'+scope:'')", page)
         self.assertIn("scope.set('project', memoryProject)", page)
         self.assertIn("scope.set('run', selected)", page)
+
+    def test_cli_updates_and_brain_inbox_routes_work_through_unified_viewer(self):
+        self.store.cli_updates = lambda force=False: {'clis': {'antigravity': {'state': 'current', 'version': '1.5.3'}}, 'force': force, 'model_calls': 0}
+        self.assertEqual(self.request(path='/api/cli-updates', authorized=False)[0], 403)
+        self.assertEqual(self.request(path='/api/cli-updates?refresh=yes')[0], 400)
+        status, _, raw = self.request(path='/api/cli-updates?refresh=1')
+        body = json.loads(raw)
+        self.assertEqual((status, body['force'], body['clis']['antigravity']['state']), (200, True, 'current'))
+        self.assertEqual(self.request(path='/api/inbox', authorized=False)[0], 403)
+        status, _, raw_inbox = self.request(path='/api/inbox')
+        inbox = json.loads(raw_inbox)
+        self.assertEqual((status, inbox['candidates'], inbox['pending_total']), (200, [], 0))
 
 
 if __name__ == '__main__':

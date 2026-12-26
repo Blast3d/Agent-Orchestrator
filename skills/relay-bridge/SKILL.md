@@ -1,6 +1,6 @@
 ---
 name: relay-bridge
-description: For the user's ChatGPT dot "Relay" (or any dot) working on this PC through a local Codex thread. Use to see what the Agent Orchestrator leads (Claude, ASTRA, Sol) are doing, pick up handoffs, send questions, findings or work requests to the lead, and answer Jacob's spoken OpenWhispr messages. Not for leads dispatching workers or closing runs.
+description: "For the user's ChatGPT dot Relay (or any dot) working on this PC through a local Codex thread. Use to see what the Agent Orchestrator leads (Claude, ASTRA, Sol) are doing, pick up handoffs, send questions, findings or work requests to the lead, and answer Jacob's spoken OpenWhispr messages. Not for: dispatching workers or closing runs."
 ---
 
 # Relay bridge
@@ -28,7 +28,7 @@ leadership. You read state and talk to the lead through a shared mailbox.
 6. `relay_reply_to_user {subject, body, reply_to, client_ref, kind?}`: answer Jacob's voice
    message. `reply_to` is the id of his message. OpenWhispr reads your answer
    aloud once as "Relay says: …". Use kind `question` to ask him something; once
-   he says "command answer the question", his next utterance arrives as a `reply`
+   he says "Clanker answer the question", his next utterance arrives as a `reply`
    with its own id, so answer that id. Until then his dictation arrives as new
    `request` messages. Ask one question at a time.
 

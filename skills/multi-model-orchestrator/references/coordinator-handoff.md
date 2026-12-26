@@ -1,12 +1,14 @@
 # Coordinator continuity
 
-Lead-orchestrator switch (2026-09-28): the user picks **Claude** (Opus 5.5,
-`claude-opus-5-5`, owner key `fable`), **ASTRA** (Codex `gpt-6-astra`, owner key
-`astra`, the default) or **Sol** (Codex `gpt-6-sol`, owner key `sol`) with
+The user picks **Claude** (Opus 5.5,
+`claude-opus-5-5`, owner key `fable`), **ASTRA** (Codex `gpt-6.3-astra`, owner key
+`astra`, the default), **Sol** (Codex `gpt-6.2-sol`, owner key `sol`), **Neon**
+(`gemini-4-neon-xhigh`, owner key `neon`) or **Carbon** (`gemini-4-carbon-high`,
+owner key `carbon`) with
 `lead select LEAD` or the viewer's switch; `lead selected` shows it. The switch
 sets the lead for new runs and the runner-up. It never moves an existing run.
 ASTRA and Sol share the Codex allowance, so their runner-up is Claude; Claude's
-runner-up is the Codex lead selected last. The user paused Fable until further
+runner-up is the Codex or Google lead selected last. The user paused Fable until further
 notice (2026-09-11). `config/workers.json` controls worker and coordinator
 models and blocks paused model families before launches. New handoffs save
 their receiving model; old Fable handoffs and console resumes remain blocked.
@@ -40,20 +42,19 @@ at 5% or less remaining. At work milestones check `lead readiness --run RUN`;
 it reads the current owner's account windows. Keep worker safety floors unchanged.
 Unknown or stale quota is not exhaustion.
 
-While ASTRA or Sol owns the run, update the complete checkpoint JSON and run:
-`python ~/Documents/Agent-Orchestrator/orchestrator.py lead transfer --run RUN
---owner astra|sol --session CURRENT_SESSION --generation N --file CHECKPOINT.json`.
-The command checks source and receiving quota, reserves the receiving session,
-saves the checkpoint and a launch intent, records the current lead's self-yield,
-and invokes the installed Claude CLI once in user-authorized Auto permission mode.
+Before dispatch and after reviewing results, use
+`python ~/Documents/Agent-Orchestrator/orchestrator.py lead checkpoint --run RUN
+--owner OWNER --session CURRENT_SESSION --generation N --file CHECKPOINT.json`.
+Use the recorded owner key (astra, sol, fable, neon or carbon). A qualifying reading triggers
+receiving admission, a durable launch intent and one launch attempt. Check the returned
+state before continuing. For a receiving Claude session, the CLI uses Auto permission mode.
 Session-only directory grants include the application, installed orchestration
 skill and existing absolute source_workspace / implementation_workspace folders
 from run.json; keep those fields current for hosted project runs. Auto reviews
 routine actions while explicit ask/deny rules and remaining prompts still apply.
-It never bypasses permissions. It adds no background quota watcher and
-must be called by the current lead in the authorized run. After submission it
-opens a console attached to the background session so the user can watch the
-switchover and answer its permission prompts; the receipt records
+Startup and checkpoints start or reuse the run’s usage watcher. The current lead
+must still save progress. A successful Claude submission opens an attached
+console for the user to review permission prompts. The receipt records
 `background_id`, and `python orchestrator.py watch` reopens that console.
 
 Keep the user able to observe the coordinator. `python orchestrator.py viewer
@@ -100,10 +101,10 @@ the explicit lead CLI state transition authorized by the user.
 
 Any current lead can self-yield its own record with `lead prepare --to TARGET
 --reason near-zero --owner OWNER --session CURRENT_SESSION --generation N
---yield-lead` after checking its target is ready. Automatic CLI launching currently
-targets Claude. When Claude leads, its 5% handoff goes to the runner-up Codex lead
-(`--to astra` or `--to sol`); the prepared handoff records that Codex model, and
-an existing Codex session running it must claim. The viewer shows the pending claim.
+--yield-lead` after checking its target is ready. For automatic return from Claude,
+the checkpoint command opens an interactive Codex console running the selected ASTRA
+or Sol model on the signed-in ChatGPT plan. The receiving process claims with the
+pinned coordinator session in its prompt. The viewer shows the pending claim.
 A launch reservation stays held until its provider session has actually ended;
 inspect that evidence before using the existing usage-guard finish command.
 

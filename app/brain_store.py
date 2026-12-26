@@ -4,7 +4,7 @@ Temporal facts and episode provenance follow Graphiti's documented concepts;
 this is an independent small implementation, not its driver or runtime.
 Canonical task evidence and coordinator ownership always remain authoritative.
 """
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -544,6 +544,12 @@ class BrainStore:
             result=self._public(self._row(con,memory_id))
             result['relations']=[dict(r) for r in con.execute('SELECT * FROM relations WHERE source_id=? OR target_id=? LIMIT 200',(memory_id,memory_id))]
             receipts = {}
+            if result['relations'] and con.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='brain_link_reviews'").fetchone():
+                for edge in result['relations']:
+                    review=con.execute('SELECT note FROM brain_link_reviews WHERE edge_id=?',(edge['id'],)).fetchone()
+                    if review:
+                        edge['evidence_note']=review[0]
             for relation in result['relations']:
                 for identifier in (relation['source_id'],relation['target_id']):
                     endpoint = self._row(con,identifier)
@@ -594,13 +600,13 @@ class BrainStore:
         with file_lock(self.lock), self._connection() as con:
             return [self._public(row) for row in con.execute(query,args)]
 
-    def relate(self, source_id, target_id, relation, actor, valid_from=None, valid_to=None):
+    def relate(self, source_id, target_id, relation, actor, valid_from=None, valid_to=None, *, _transaction=None):
         if relation not in RELATIONS or source_id==target_id:
             raise ValueError('Select a supported relation between different memories')
         actor=text(actor,'Actor',100);start,end=date(valid_from,now()),date(valid_to)
         if end and end<=start:
             raise ValueError('Relationship end must follow its start')
-        with self._write() as con:
+        with (self._write() if _transaction is None else nullcontext(_transaction)) as con:
             source,target=self._row(con,source_id),self._row(con,target_id)
             self._same_scope(source,target)
             if not all(self._current(r,now(),{}) for r in (source,target)):
@@ -652,13 +658,16 @@ class BrainStore:
             from brain_links import forget_rows
             return forget_rows(self, con, memory_id)
 
-    def search(self, query, project_id, user_id='local', limit=None, max_chars=None, hops=None, *, strategy='auto', record_trace=True, profile='general', depth='compact', jev=True, jev_shape=None):
+    def search(self, query, project_id, user_id='local', limit=None, max_chars=None, hops=None, *, strategy='auto', record_trace=True, profile='general', depth='compact', jev=None, jev_shape=None):
+        """Use adaptive Jev ranking by default. Explicit True still requires configured authorization."""
         from brain_recall import search
         from brain_jev import maybe_rank
         from jev_profiles import validate_profile
         from brain_recall_budget import resolve
         from contextlib import ExitStack
         profile = validate_profile(profile)
+        if jev is not None and type(jev) is not bool:
+            raise ValueError('Jev ranking must be true, false or automatic')
         budget = resolve(depth, limit=limit, max_chars=max_chars)
         limit, max_chars = budget['limit'], budget['max_chars']
         candidate_pool = []
@@ -668,12 +677,15 @@ class BrainStore:
         stack = ExitStack()
         try:
             trace_allocation = {'stack': stack, 'reserved': False}
-            result = search(self,query,project_id,user_id,limit,max_chars,hops,strategy=strategy,record_trace=record_trace,profile=profile,_candidate_pool=candidate_pool,_budget=budget,_trace_allocation=trace_allocation)
+            result = search(self,query,project_id,user_id,limit,max_chars,hops,strategy=strategy,
+                            record_trace=record_trace,profile=profile,_candidate_pool=candidate_pool,
+                            _budget=budget,_trace_allocation=trace_allocation,
+                            _adaptive_jev=jev is None and jev_shape is None)
             result['profile'] = profile
-            if not jev:
+            if jev is False:
                 # Jev ranking is a billed provider call when enabled; callers can keep a search local.
                 result['jev_ranking'] = {'status': 'skipped', 'reason': 'local-only search requested'}
-            else:
+            elif result['retrieval'].get('jev', {}).get('status') != 'skipped':
                 result = maybe_rank(self,result,max_chars=max_chars,record_trace=record_trace,profile=profile,
                                   candidate_pool=candidate_pool,limit=limit,shape=jev_shape,
                                   _trace_reserved=trace_allocation['reserved'])

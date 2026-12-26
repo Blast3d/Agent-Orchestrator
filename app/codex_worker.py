@@ -1,4 +1,4 @@
-"""Supplied-text Codex worker (ASTRA or Sol) through the official `codex exec`.
+"""Supplied-text Codex worker through the official `codex exec`.
 
 The worker answers a brief and uses no tools: shell, code-mode host, MCP, apps,
 plugins, skills, memories, sub-agents and web search are switched off for the
@@ -10,9 +10,9 @@ import os
 import re
 import subprocess
 
-from lead_selection import CODEX_LEADS, LEADS
+from worker_models import CODEX_MODELS, CODEX_REQUESTS, EFFORTS as WORKER_EFFORTS, supports_codex
 
-EFFORTS = ('low', 'medium', 'high')
+EFFORTS = WORKER_EFFORTS['codex']
 _DISABLED_FEATURES = (
     'shell_tool', 'unified_exec', 'shell_snapshot', 'code_mode_host', 'apps', 'plugins', 'remote_plugin',
     'multi_agent', 'multi_agent_v2', 'memories', 'browser_use', 'browser_use_external', 'computer_use',
@@ -31,13 +31,20 @@ _PLAN_SIGNIN = re.compile(r'\blogged in using chatgpt\b', re.I)
 
 
 def select_codex_model(requested=None):
-    """astra or sol; defaults to the Codex lead chosen on the lead switch."""
+    """Resolve the selected Codex alias against the worker model policy."""
     if requested is None:
         from lead_selection import describe
         requested = describe()['codex_lead']
-    if requested not in CODEX_LEADS:
-        raise ValueError('Choose astra or sol for the Codex worker')
-    return LEADS[requested]['model']
+    if requested not in CODEX_REQUESTS:
+        raise ValueError('Choose a supported Codex worker model: ' + ', '.join(CODEX_REQUESTS))
+    return CODEX_REQUESTS[requested]
+
+
+def codex_worker_request(model):
+    """Recover the worker request that preserves a saved handoff's model."""
+    if model in CODEX_MODELS:
+        return model
+    raise ValueError('The saved Codex model is no longer supported; preserve this plan for review.')
 
 
 def executable():
@@ -68,8 +75,8 @@ def plan_signin(path, env=None):
 
 
 def command_for(path, work, model, effort='medium'):
-    if effort not in EFFORTS:
-        raise ValueError('Choose low, medium or high Codex effort')
+    if not supports_codex(model, effort):
+        raise ValueError('Unsupported Codex reasoning effort')
     command = [path, 'exec', '--json', '--ephemeral', '--skip-git-repo-check', '--ignore-user-config',
                '--ignore-rules', '--color', 'never', '--sandbox', 'read-only', '--cd', str(work),
                '--model', model, '-c', f'model_reasoning_effort="{effort}"']

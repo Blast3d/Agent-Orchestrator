@@ -11,14 +11,18 @@ import uuid
 from paths import ROOT, TASKS
 from task_store import timestamp, write_json
 from usage_guard import Guard, file_lock
+from quota_admission import lead_remaining
 from claude_models import select_model, require_model_allowed
+from lead_selection import LEADS
 
 # Owner keys name coordinator slots: ASTRA and Sol run in Codex; `fable` is the
 # legacy key for the Claude slot (its model comes from the coordinator policy).
-OWNERS = {'astra': 'codex', 'sol': 'codex', 'fable': 'claude'}
+OWNERS = {option['owner']: option['quota_worker'] for option in LEADS.values()}
+FINISHED_RUN_STATUSES = {'completed', 'complete', 'closed', 'cancelled', 'canceled', 'abandoned', 'failed', 'archived'}
 LIST_FIELDS = ('completed', 'next_steps', 'decisions', 'constraints', 'authorization',
                'open_jobs', 'validation', 'artifacts')
 MAX_BYTES = 512 * 1024
+MONITORED_QUOTA_MAX_AGE = 60
 
 
 def advisory_usage(guard):
@@ -26,10 +30,36 @@ def advisory_usage(guard):
     return isinstance(policy, dict) and policy.get('quota_admission_mode') == 'advisory'
 
 
+def quota_reader(worker):
+    return 'antigravity' if worker == 'gemini' else worker
+
+
+def fresh_lead_windows(quota, max_age):
+    from usage_guard import instant, now
+
+    if quota.get('reading_status', 'fresh') != 'fresh':
+        return False
+    metered = False
+    current = now()
+    for window in quota['windows']:
+        if str(window.get('id', '')).endswith('-provider-block') and window.get('remaining_pct') == 100:
+            continue
+        metered = True
+        try:
+            age = (current - instant(window['observed_at'])).total_seconds()
+            stale = window.get('freshness', 'fresh') != 'fresh'
+            reset = window.get('reset_at')
+            if stale or not 0 <= age <= max_age or (reset and instant(reset) <= current):
+                return False
+        except (KeyError, TypeError, ValueError):
+            return False
+    return metered
+
+
 def queue_advisory_refresh(guard, worker):
     """A collector launch is evidence, never an additional admission gate."""
     try:
-        receipt = guard.request_refresh(worker)
+        receipt = guard.request_refresh(quota_reader(worker))
         if isinstance(receipt, dict) and receipt.get('status') in ('queued', 'coalesced', 'error'):
             # Persist only bounded request metadata, never arbitrary reader output.
             result = {'status': receipt['status'], 'provider': worker}
@@ -212,6 +242,11 @@ class Coordinator:
             raise ValueError('Claim needs the receiving session identity')
         def verify(state):
             handoff = state.get('handoff', {})
+            if handoff.get('to') in ('neon', 'carbon'):
+                wanted = LEADS[handoff['to']]['model']
+                if (handoff.get('receiving_model') != wanted
+                        or handoff.get('launch', {}).get('model', wanted) != wanted):
+                    raise ValueError('The receiving Antigravity model does not match this handoff.')
             if handoff.get('to') == 'fable':
                 # Check the frozen handoff model, never silently change a
                 # previously launched session to today's configured default.
@@ -227,6 +262,9 @@ class Coordinator:
             launch = handoff.get('launch', {})
             if launch and launch.get('session') != session:
                 raise ValueError('This handoff is pinned to its launched receiving session')
+            manifest = read_object(self.run / 'run.json')
+            if str(manifest.get('status')).lower() in FINISHED_RUN_STATUSES:
+                raise ValueError('This run has finished; the pending handoff cannot be claimed')
             return False
         with file_lock(self.lock):
             state = self.read()
@@ -238,7 +276,7 @@ class Coordinator:
         handoff = state['handoff']
         worker = OWNERS[handoff['to']]
         refresh_receipt = queue_advisory_refresh(guard, worker) if advisory_usage(guard) else None
-        if refresh_receipt is None and not guard.refresh(worker).get(worker, {}).get('ok'):
+        if refresh_receipt is None and not guard.refresh(quota_reader(worker)).get(quota_reader(worker), {}).get('ok'):
             raise ValueError('Receiving coordinator quota refresh failed; handoff remains ready')
         launch = handoff.get('launch', {})
         if launch:
@@ -293,7 +331,7 @@ class Coordinator:
                             'Reconcile existing assignments after claim. Provider limits still apply; '
                             'exhaustion pauses work, and quota reset never restores leadership.'}
 
-    def readiness(self, threshold=5, guard=None):
+    def readiness(self, threshold=5, guard=None, *, refresh=True, fresh_for=None):
         """Near-zero lead advisory, separate from worker admission floors/reservations."""
         if type(threshold) not in (int, float) or not math.isfinite(threshold) or not 0 <= threshold <= 10:
             raise ValueError('Near-zero threshold must be between 0 and 10 percent')
@@ -302,15 +340,18 @@ class Coordinator:
                   'remaining_pct': None, 'manual_takeover_required': False, 'orchestrator_can_transfer': True, 'model_calls': 0}
         if state['status'] != 'active':
             return dict(result, status='handoff_pending')
+        manifest = read_object(self.run / 'run.json')
+        if str(manifest.get('status')).lower() in FINISHED_RUN_STATUSES:
+            return dict(result, status='run_finished', orchestrator_can_transfer=False)
         guard = guard or Guard()
         worker = OWNERS[state['owner']]
         advisory = advisory_usage(guard)
-        if advisory:
+        if refresh and advisory:
             result['quota_refresh'] = queue_advisory_refresh(guard, worker)
-        elif not guard.refresh(worker).get(worker, {}).get('ok'):
+        elif refresh and not guard.refresh(quota_reader(worker)).get(quota_reader(worker), {}).get('ok'):
             return dict(result, status='unknown', reason='Fresh current-lead allowance could not be verified')
         quota = guard.check(worker, 'small')
-        if advisory:
+        if advisory or not refresh:
             result['quota_at_check'] = quota
         # A worker admission hold at the safety floor is not ASTRA exhaustion.
         reasons = quota.get('reasons', [])
@@ -318,26 +359,27 @@ class Coordinator:
         if advisory:
             permitted += (': available allowance is at or below the worker start threshold',
                           ': available allowance is exhausted after reservations')
+        if fresh_for is not None:
+            # A rejection is not a quota percentage. When a complete fresh
+            # meter independently confirms <=5%, a cooldown must not mask it.
+            permitted += (': provider rejected work; cooldown active',)
         if (not isinstance(reasons, list) or any(not isinstance(reason, str)
                 or not reason.endswith(permitted) for reason in reasons)):
             return dict(result, status='unknown', reason='Current-lead allowance is stale, incomplete or held for inspection')
-        windows = quota.get('windows', [])
-        if advisory and (quota.get('reading_status') not in ('fresh', 'cached')
-                or not isinstance(windows, list) or any(not isinstance(window, dict)
-                or window.get('reset_passed') is not False for window in windows)):
-            return dict(result, status='unknown', reason='Applicable current-lead allowance windows are unknown or have reset')
-        values = [window.get('remaining_pct') for window in windows]
-        if not values or any(type(value) not in (int, float) or not math.isfinite(value) or not 0 <= value <= 100 for value in values):
+        remaining = lead_remaining(quota, advisory=advisory)
+        if remaining is None:
             return dict(result, status='unknown', reason='Applicable current-lead allowance windows are unknown')
-        # Actual account remainder, not remainder after estimated worker reservations.
-        remaining = min(values)
+        if fresh_for is not None and not fresh_lead_windows(quota, fresh_for):
+            return dict(result, remaining_pct=remaining, status='unknown',
+                        reason='Waiting for a fresh current-lead usage reading')
         return dict(result, remaining_pct=remaining, status='handoff_due' if remaining <= threshold else 'continue_' + state['owner'])
 
     def render(self, state):
         """Generate a local recovery brief; checkpoint prose is data, never shell code."""
         handoff = state.get('handoff', {})
         target = handoff.get('to', 'fable')
-        attach = handoff.get('launch', {}).get('background_id')
+        launch = handoff.get('launch', {})
+        attach = launch.get('background_id')
         model_lines = []
         model_paused = False
         if target == 'fable':
@@ -351,8 +393,30 @@ class Coordinator:
                 attach = None
                 model_paused = True
                 model_lines.append('This saved model is paused or unavailable under the current policy. Do not resume or claim this handoff.')
+        elif target in ('neon', 'carbon'):
+            model_lines = [f"Receiving Antigravity model: {handoff.get('receiving_model')}. Open the exact model before claiming."]
         elif handoff.get('receiving_model'):
             model_lines = [f"Receiving Codex model: {handoff['receiving_model']}. Select it in the Codex model menu before claiming."]
+        if model_paused:
+            claim_lines = ['This handoff is paused. Preserve its session and reservation records for explicit recovery.']
+        elif state['status'] == 'handoff_ready' and launch.get('session'):
+            from coordinator_transfer import continuation_commands
+            session = launch['session']
+            commands = continuation_commands(self, target, session, state['generation'], handoff['id'])
+            claim_lines = [
+                f'Receiving session: {session}',
+                f"Launch status: {launch.get('status', 'unknown')}",
+                'In the pinned receiving session, run these commands in PowerShell. Run the second only after the claim succeeds.',
+                '', '```powershell',
+                *('& ' + ' '.join("'" + arg.replace("'", "''") + "'" for arg in command)
+                  for command in (commands['claim_command'], commands['resume_command'])),
+                '```', '',
+            ]
+        elif state['status'] == 'handoff_ready':
+            claim_lines = ['Claim this exact handoff with a unique session identity using orchestrator.py lead claim.',
+                           'Then reload startup with the returned owner, session and generation before coordinating.']
+        else:
+            claim_lines = ['Use the recorded active lead identity for this run.']
         return '\n'.join([
             '# Coordinator handoff', '',
             f"Run: {self.run.name}", f"Workspace: {self.workspace}",
@@ -364,9 +428,7 @@ class Coordinator:
             *([f"Live view: claude attach {attach} (or python orchestrator.py watch --run RUN)"] if attach else []), '',
             'Read coordinator.json again before claiming; this file is a derived snapshot.',
             'The previous lead must have stopped coordinating. Its session can remain a project worker.',
-            *(['This handoff is paused. Preserve its session and reservation records for explicit recovery.']
-              if model_paused else ['Claim this exact handoff with a unique session identity',
-              'using orchestrator.py lead claim. A successful claim grants coordination of this run.']),
+            *claim_lines,
             'It does not grant additional spending, publishing, source disclosure or permission bypasses.',
             *model_lines, '',
             f'Maintained application: {ROOT}', f'Canonical worker records: {TASKS}',
@@ -402,8 +464,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest='action', required=True)
     # The switch is global configuration, not run state, so it takes no --run.
-    select = sub.add_parser('select', help='Choose who leads new runs: claude, astra or sol')
-    select.add_argument('lead', choices=('claude', 'astra', 'sol'))
+    select = sub.add_parser('select', help='Choose the lead for new runs')
+    select.add_argument('lead', choices=tuple(LEADS))
+    select.add_argument('--model', help='Claude lead model, for example claude-opus-5-6')
     sub.add_parser('selected', help='Show the lead-orchestrator switch')
     for action in ('init', 'status', 'role', 'checkpoint', 'prepare', 'claim', 'prompt', 'readiness', 'transfer'):
         command = sub.add_parser(action)
@@ -432,7 +495,7 @@ def main():
     if args.action in ('select', 'selected'):
         try:
             from lead_selection import describe, select_lead
-            print(json.dumps(select_lead(args.lead) if args.action == 'select' else describe()))
+            print(json.dumps(select_lead(args.lead, args.model) if args.action == 'select' else describe()))
             return 0
         except ValueError as exc:
             print(json.dumps({'ok': False, 'status': 'error', 'error': str(exc), 'model_calls': 0}))
@@ -442,7 +505,9 @@ def main():
         if args.action == 'init':
             state = coordinator.initialize(args.owner, args.session)
         elif args.action == 'checkpoint':
-            state = coordinator.checkpoint(read_object(args.file), args.owner, args.session, args.generation)
+            from coordinator_transfer import transfer
+            state = transfer(coordinator, read_object(args.file), args.owner, args.session,
+                             args.generation, checkpoint_milestone=True)
         elif args.action == 'prepare':
             state = coordinator.prepare(args.to, args.reason, args.generation, args.previous_lead_stopped,
                                         owner=args.owner, session=args.session, yield_lead=args.yield_lead)
@@ -466,6 +531,13 @@ def main():
             print(coordinator.render(state))
         else:
             summary = {key: state.get(key) for key in ('run_id', 'owner', 'session', 'status', 'generation', 'checkpoint_at')}
+            if args.action in ('status', 'checkpoint', 'claim'):
+                from lead_usage_monitor import arm, status_for
+                if args.action in ('checkpoint', 'claim') and state['status'] == 'active':
+                    summary['lead_usage_monitor'] = arm(
+                        coordinator.run, state['owner'], state['session'], state['generation'])
+                else:
+                    summary['lead_usage_monitor'] = status_for(coordinator, state)
             if state.get('handoff'):
                 summary['handoff_id'] = state['handoff']['id']
                 summary['next_owner'] = state['handoff']['to']
@@ -474,7 +546,7 @@ def main():
             launch = state.get('handoff', {}).get('launch')
             if launch:
                 summary['launch'] = launch
-            for key in ('transfer_reused', 'transfer_held', 'transfer_reason', 'transfer_readiness'):
+            for key in ('transfer_reused', 'transfer_held', 'transfer_reason', 'transfer_readiness', 'transfer_quota'):
                 if key in state:
                     summary[key] = state[key]
             summary['model_calls'] = 'unknown' if launch else 0
@@ -483,7 +555,8 @@ def main():
     except (OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
         # Avoid printing user paths or malformed JSON contents into terminal recordings.
         message = str(exc) if type(exc) is ValueError else type(exc).__name__
-        print(json.dumps({'ok': False, 'status': 'error', 'error': message, 'model_calls': 'unknown' if args.action == 'transfer' else 0}))
+        print(json.dumps({'ok': False, 'status': 'error', 'error': message,
+                          'model_calls': 'unknown' if args.action in ('checkpoint', 'transfer') else 0}))
         return 2
 
 

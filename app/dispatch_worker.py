@@ -13,20 +13,22 @@ import urllib.error
 from paths import ROOT, TASKS, WORKSPACES, ensure_directories
 from task_store import OutputClaim, TaskStore, timestamp
 from usage_guard import Guard, file_lock
-from execution_limits import timeout_for_task
-from worker_execution import WorkerInterrupted, invoke_cloud
+from execution_limits import inactivity_for_task, timeout_for_task
+from worker_execution import WorkerInterrupted, invoke_cloud, persist_buffered_answer
 from antigravity_boundary import boundary_error, BoundaryHeld
 from cli_updates import gemini_admission_error
 import scoped_routes
 import worker_worktree
 from scoped_routes import ScopedHeld
+import image_routes
+from image_routes import ImageHeld
 from storage_budget import StorageBudget, StorageLimitError
 from task_activity import PhaseTracker
 from memory_usage import recall_plan, contract_fields
 from jev_profiles import PROFILES
 from claude_models import select_model
 from orchestration_context import (OperatingContextError, load_operating_context, load_worker_guide,
-                                   verify_run_startup, verify_request_context)
+                                   verify_run_startup, verify_request_context, selected_run)
 
 PROVIDERS = {'gemini': 'antigravity', 'grok': 'grok', 'claude': 'claude', 'vscode-copilot': 'vscode-copilot',
              'codex': 'codex'}
@@ -85,6 +87,15 @@ def confirmed_quota_rejection(completed):
     return any(re.search(pattern, text, flags=re.I) for text in evidence)
 
 
+def _record_quota_rejection(guard, worker, result):
+    result['failure_kind'] = 'quota_exhausted'
+    try:
+        guard.block(worker)
+    except Exception as exc:
+        # The terminal rejection stands even if saving the local cooldown fails.
+        result['cleanup_errors'].append({'step': 'quota_block', 'error': type(exc).__name__})
+
+
 def worker_environment():
     env = os.environ.copy()
     exact = {'XAI_API_KEY', 'GROK_API_KEY', 'GEMINI_API_KEY', 'GOOGLE_API_KEY',
@@ -99,7 +110,7 @@ def worker_environment():
 
 def cloud_command(worker, prompt, work, claude_model=None, claude_effort='medium', *, preflight=False,
                   codex_model=None, codex_effort='medium', timeout_seconds=None,
-                  grok_model='grok-4.6', grok_effort='low'):
+                  grok_model='grok-4.6', grok_effort='low', gemini_model=None, idle_timeout=False):
     # Readiness checks must not prepare a stale provider input before admission.
     if preflight and prompt:
         raise ValueError('Transport preflight does not accept task or memory text')
@@ -118,15 +129,19 @@ def cloud_command(worker, prompt, work, claude_model=None, claude_effort='medium
         supplied = PREFIX + prompt
         if len(supplied.encode('utf-8')) > 32768:
             raise BoundaryHeld('The VS Code brief exceeds 32 KB; split it into smaller tasks.')
-        return ([sys.executable, str(Path(__file__).with_name('vscode_worker.py')),
-                 '--endpoint', bridge['endpoint'], '--model-id', bridge['model']['id'],
-                 '--output-format', 'stream-json'], None if preflight else supplied)
+        command = [sys.executable, str(Path(__file__).with_name('vscode_worker.py')),
+                   '--endpoint', bridge['endpoint'], '--model-id', bridge['model']['id'],
+                   '--output-format', 'stream-json']
+        if idle_timeout and bridge.get('timeout_policy') == 'inactivity':
+            command.append('--idle-timeout')
+        return command, None if preflight else supplied
     if worker == 'gemini':
         if preflight:
             from antigravity_boundary import EXE
             return [str(EXE)], None
-        from antigravity_boundary import command_for
-        return command_for(PREFIX + prompt, work, worker_environment(), timeout_seconds), None
+        from antigravity_boundary import command_for, MODEL
+        return command_for(PREFIX + prompt, work, worker_environment(), timeout_seconds,
+                           model=gemini_model or MODEL, idle_timeout=idle_timeout), None
     if worker == 'grok':
         from model_tiers import validate_selection
         verified, reason = validate_selection('grok', grok_model, grok_effort)
@@ -157,16 +172,23 @@ def cloud_command(worker, prompt, work, claude_model=None, claude_effort='medium
              '--settings', '{"remoteControlAtStartup":false}'], None if preflight else PREFIX + prompt)
 
 
-def local_request(prompt):
+def local_request(prompt, *, timeout_seconds=120):
+    from http.client import HTTPException
+
     import manage_local
+    from ollama_chat_stream import OllamaStreamInterrupted, read_chat_stream
+
     manage_local.start()
     try:
         return manage_local.request('chat', {'model': 'codex-chat-light', 'think': False,
-            'stream': False, 'keep_alive': '2m', 'messages': [{'role': 'user', 'content': prompt}],
-            'options': {'num_ctx': 4096, 'num_predict': 512, 'num_thread': 4}}, timeout=120)
+            'stream': True, 'keep_alive': '2m', 'messages': [{'role': 'user', 'content': prompt}],
+            'options': {'num_ctx': 4096, 'num_predict': 512, 'num_thread': 4}},
+            timeout=timeout_seconds, read_response=read_chat_stream)
     except urllib.error.HTTPError as exc:
         raise RuntimeError(f'Local Ollama rejected the request with HTTP {exc.code}') from exc
-    except OSError as exc:
+    except OllamaStreamInterrupted as exc:
+        raise WorkerInterrupted(str(exc)) from exc
+    except (OSError, HTTPException) as exc:
         # urllib wraps connection failures/timeouts in URLError. The server may
         # already be generating, so losing the connection is not completion.
         raise WorkerInterrupted('local_transport_error') from exc
@@ -223,9 +245,32 @@ def delivery_evidence_check(brain, recalled, fingerprints=None):
         'elapsed_ms': round((time.monotonic() - started) * 1000, 3)}
 
 
+def image_request(args, scoped):
+    """Check an image task before anything is recorded; return its contract fields.
+
+    Image mode gives codex or gemini image generation and nothing else
+    (docs/image-workers.md). Recall stays off because recalled memory can name
+    local files, and Codex's image tool can read any local image it is pointed at.
+    """
+    if args.worker not in image_routes.ROUTES:
+        raise ValueError('Image tasks run only on codex or gemini.')
+    if scoped:
+        raise ValueError('An image task cannot also be a scoped worktree task.')
+    if getattr(args, 'memory_query', None):
+        raise ValueError('Image tasks run without memory recall; drop --memory-query.')
+    if getattr(args, 'skill_plan', None):
+        raise ValueError('Image tasks take no skill plan.')
+    args.no_memory = True
+    supplied = getattr(args, 'image_ref', None) or []
+    if len(supplied) > image_routes.MAX_REFERENCES:
+        raise ValueError(f'An image task takes at most {image_routes.MAX_REFERENCES} reference images.')
+    return {'references': [image_routes.reference_identity(path) for path in supplied]}
+
+
 def _dispatch(args, *, guard_factory=Guard, store=None, workspaces=None):
     """Return a summary; successful execution always requires a separate review."""
     claude_model = codex_model = model_tier = tier_reason = None
+    previous_claude_effort = None
     claude_effort = getattr(args, 'claude_effort', None) or 'medium'
     codex_effort = getattr(args, 'codex_effort', None) or 'medium'
     grok_model, grok_effort = 'grok-4.6', 'low'
@@ -234,18 +279,19 @@ def _dispatch(args, *, guard_factory=Guard, store=None, workspaces=None):
         # An unverified or paused model holds before any reservation.
         from model_tiers import resolve_request
         try:
-            explicit = args.worker in ('claude', 'codex')
+            explicit = args.worker in ('claude', 'codex', 'gemini')
             selection = resolve_request(
                 args.worker, getattr(args, 'tier', None),
                 model=getattr(args, args.worker + '_model', None) if explicit else None,
                 effort=getattr(args, args.worker + '_effort', None) if explicit else None,
-                run_dir=getattr(args, 'run', None))
+                run_dir=selected_run(args), size=args.size)
             model_tier = {key: selection[key] for key in ('tier', 'model', 'effort', 'source')}
             tier_reason = selection['reason']
             if not selection['verified']:
                 raise ValueError(tier_reason or 'This model tier is not verified for its route')
             if args.worker == 'claude':
                 claude_model, claude_effort = select_model(requested=selection['model']), selection['effort']
+                previous_claude_effort = selection.get('previous_effort')
             elif args.worker == 'codex':
                 from codex_worker import select_codex_model
                 codex_model, codex_effort = select_codex_model(selection['model']), selection['effort']
@@ -262,6 +308,10 @@ def _dispatch(args, *, guard_factory=Guard, store=None, workspaces=None):
                     export_status='unclaimed', reservation_id=None, assignment_reused=False)
     override=getattr(args,'timeout_seconds',None)
     effective_timeout=timeout_for_task(args.size,override)
+    idle_timeout = args.worker in ('claude', 'codex', 'gemini', 'grok', 'local-chat')
+    if idle_timeout:
+        effective_timeout = inactivity_for_task(args.worker, args.size, override,
+                                                model=model_tier['model'] if args.worker == 'gemini' else None)
     if args.worker=='local-chat' and override is not None:
         raise ValueError('The hosted-worker deadline override does not apply to local models')
     ensure_directories()
@@ -287,12 +337,26 @@ def _dispatch(args, *, guard_factory=Guard, store=None, workspaces=None):
                     prompt_bytes=len(raw_prompt), requested_output=str(args.output.absolute()),
                     brief_check=brief_report, require_brief_check=require_brief)
     metadata.update(requested_timeout_seconds=override,timeout_policy='explicit' if override is not None else 'size-default')
+    if override is not None and effective_timeout != override:
+        metadata.update(timeout_policy='legacy-override',
+                        timeout_advice=f'Retired {override}s limit. Using {effective_timeout}s of inactivity.')
+    elif args.worker == 'gemini' and override is not None:
+        default_window = inactivity_for_task(args.worker, args.size, model=model_tier['model'])
+        if override < default_window:
+            metadata['timeout_advice'] = (f'Using the explicit {override}s inactivity limit. '
+                                          f'This model can be quiet before its first answer. '
+                                          f'Omit --timeout-seconds for the {default_window}s default.')
     # Scoped mode edits a disposable worktree of this repository through file tools only.
     scoped = None
     if getattr(args, 'worktree_from', None):
         scoped = {'repo': str(Path(args.worktree_from).resolve()), 'ref': getattr(args, 'worktree_ref', None) or 'HEAD'}
         metadata['scoped'] = scoped
-    prefix = scoped_routes.PREFIX if scoped else PREFIX
+    image = None
+    if getattr(args, 'image_task', False):
+        image = metadata['image'] = image_request(args, scoped)
+    elif getattr(args, 'image_ref', None):
+        raise ValueError('--image-ref needs --image-task')
+    prefix = image_routes.PREFIX if image else scoped_routes.PREFIX if scoped else PREFIX
     if getattr(args, 'handoff_from_job_id', None):
         metadata.update(handoff_from_job_id=args.handoff_from_job_id,
                         handoff_reason=getattr(args, 'handoff_reason', 'Confirmed allowance limit'))
@@ -339,12 +403,17 @@ def _dispatch(args, *, guard_factory=Guard, store=None, workspaces=None):
         contract.update(contract_fields(memory_plan))
         if scoped:
             contract['scoped'] = scoped
+        if image:
+            contract['image'] = image
         if skill_plan:
             contract['skill_plan_binding'] = metadata['skill_plan_binding']
         if override is not None:
             contract['timeout_seconds']=override
         try:
-            record, reused = AssignmentReceipts(store).claim(project_id, assignment_id, contract, metadata, revision_of)
+            prior_contract = (dict(contract, claude_effort=previous_claude_effort)
+                              if previous_claude_effort else None)
+            record, reused = AssignmentReceipts(store).claim(
+                project_id, assignment_id, contract, metadata, revision_of, prior_contract=prior_contract)
         except (AssignmentConflict, AssignmentIncomplete) as exc:
             return dict(status='held', execution_status='held', worker=args.worker,
                         reason=str(exc), assignment_reused=False, export_status='unclaimed',
@@ -386,7 +455,10 @@ def _dispatch(args, *, guard_factory=Guard, store=None, workspaces=None):
     if args.worker == 'claude':
         result.update(requested_model=claude_model,
                       requested_effort=claude_effort)
+    elif args.worker == 'gemini':
+        result['requested_model'] = model_tier['model']
     elif args.worker == 'grok':
+        result.update(requested_model=grok_model, requested_effort=grok_effort)
         result['execution_configuration'] = {'model': grok_model, 'reasoning_effort': grok_effort}
     elif args.worker == 'codex':
         from codex_worker import configuration
@@ -416,7 +488,14 @@ def _dispatch(args, *, guard_factory=Guard, store=None, workspaces=None):
                           reason='The brief needs correction before this task can start. Read brief_check for the missing sections or errors.')
         elif scoped and (held_reason := scoped_routes.proof_error(args.worker)):
             result.update(status='held', execution_status='held', reason=held_reason)
-        elif args.worker == 'gemini' and (held_reason := gemini_admission_error(boundary=boundary_error)):
+        elif image and (held_reason := image_routes.brief_path_error(prompt, [])):
+            # Checked again on the full request when the references are staged.
+            result.update(status='held', execution_status='held', reason=held_reason)
+        elif image and (held_reason := image_routes.proof_error(
+                args.worker, codex_model if args.worker == 'codex' else model_tier['model'])):
+            result.update(status='held', execution_status='held', reason=held_reason)
+        elif args.worker == 'gemini' and (held_reason := gemini_admission_error(
+                boundary=lambda: boundary_error(model_tier['model']), model=model_tier['model'])):
             result.update(status='held', execution_status='held', reason=held_reason)
         elif args.worker == 'local-chat' and len(prompt) > 10000:
             raise ValueError('Local brief exceeds the small chat profile; split the task')
@@ -429,6 +508,21 @@ def _dispatch(args, *, guard_factory=Guard, store=None, workspaces=None):
                 worker_guide={key: worker_guide[key] for key in ('revision', 'sha256', 'chars', 'source')})
             if binding:
                 result.update(run_id=binding['run_id'], orchestration_startup=binding)
+                # A worker request can surface the lead's quota but cannot yield its
+                # session. Only the owner's checkpoint command initiates a handoff.
+                from coordinator_handoff import Coordinator
+                guard = guard_factory()
+                try:
+                    readiness = Coordinator(binding['run_path']).readiness(guard=guard)
+                except (OSError, ValueError, RuntimeError):
+                    readiness = dict(owner=binding['coordinator']['owner'], status='unknown',
+                                     remaining_pct=None, threshold_pct=5)
+                result['lead_readiness'] = {key: readiness[key] for key in
+                                            ('owner', 'status', 'remaining_pct', 'threshold_pct')}
+                if readiness['status'] == 'handoff_due':
+                    result['lead_readiness']['next_action'] = (
+                        'Save lead checkpoint for this run with the current owner, session and generation '
+                        'before the next assignment. It launches the runner-up when admission permits.')
             prompt = worker_guide['context'] + '\n\n## Assigned task\n' + prompt
             if skill_plan:
                 from skill_flow import delivery
@@ -457,6 +551,8 @@ def _dispatch(args, *, guard_factory=Guard, store=None, workspaces=None):
                                    if memory_plan['profile'] != 'general' else {})
                 if memory_plan['budget']['depth'] != 'compact':
                     profile_options['depth'] = memory_plan['budget']['depth']
+                if memory_plan.get('force_jev'):
+                    profile_options['jev'] = True
                 brain = BrainStore(storage_root)
                 recalled = brain.search(memory_query, project_id, **profile_options)
                 recalled = fit_memory(recalled, worker=args.worker, base_prompt=prompt,
@@ -487,7 +583,8 @@ def _dispatch(args, *, guard_factory=Guard, store=None, workspaces=None):
             work = workspaces / 'tasks' / job_id
             work.mkdir(parents=True)
             command = stdin = None
-            guard = guard_factory()
+            if guard is None:
+                guard = guard_factory()
             earlier = unresolved_repeat(guard, store, args.worker, metadata['prompt_sha256'], job_id) if check_repeat else None
             if earlier:
                 # A caller-chosen assignment ID is deliberate new work and skips this check.
@@ -535,18 +632,45 @@ def _dispatch(args, *, guard_factory=Guard, store=None, workspaces=None):
                             raise BoundaryHeld(f'The scoped worktree could not be created: {exc}') from exc
                         invocation = scoped_routes.prepare(args.worker, prompt, work, work / 'tree',
                             worker_environment(), model=codex_model if args.worker == 'codex' else claude_model,
-                            effort=codex_effort if args.worker == 'codex' else getattr(args, 'claude_effort', 'medium'),
-                            timeout_seconds=effective_timeout)
+                            effort=codex_effort if args.worker == 'codex' else claude_effort,
+                            timeout_seconds=effective_timeout, idle_timeout=idle_timeout)
                         command, stdin = invocation['command'], invocation['stdin']
+                        if args.worker == 'grok':
+                            command[command.index('--model') + 1] = grok_model
+                            command[command.index('--reasoning-effort') + 1] = grok_effort
+                        if args.worker == 'gemini' and invocation['expected_model'] != model_tier['model']:
+                            raise BoundaryHeld('The scoped file-tool route is not verified for the selected Gemini model.')
                         result['execution_configuration'] = dict(result.get('execution_configuration') or {},
                             scoped_file_tools=True, worktree_repo=scoped['repo'], worktree_ref=scoped['ref'])
+                    elif image:
+                        # References are copied into the job folder only after admission.
+                        invocation = image_routes.prepare(args.worker, prompt, work, worker_environment(),
+                            references=[Path(item['path']) for item in image['references']],
+                            model=codex_model if args.worker == 'codex' else model_tier['model'],
+                            effort=codex_effort, timeout_seconds=effective_timeout, idle_timeout=idle_timeout)
+                        staged = invocation['references']
+                        if [item['sha256'] for item in staged] != [item['sha256'] for item in image['references']]:
+                            raise ImageHeld('A reference image changed after the assignment was recorded; nothing was sent.')
+                        command, stdin = invocation['command'], invocation['stdin']
+                        supplied = image_routes.PREFIX + prompt + image_routes.reference_section(staged)
+                        result['orchestration_context'].update(
+                            request_sha256=hashlib.sha256(supplied.encode('utf-8')).hexdigest(),
+                            request_chars=len(supplied))
+                        result['image'] = dict(image, staged=[{key: item[key] for key in
+                                                               ('path', 'sha256', 'bytes', 'format')} for item in staged])
+                        result['execution_configuration'] = dict(result.get('execution_configuration') or {},
+                            image_tool=True, references=len(staged))
                     elif provider:
                         command, stdin = cloud_command(args.worker, prompt, work,
                             claude_model, claude_effort,
                             codex_model=codex_model, codex_effort=codex_effort,
                             grok_model=grok_model, grok_effort=grok_effort,
-                            timeout_seconds=effective_timeout)
+                            gemini_model=model_tier['model'] if args.worker == 'gemini' else None,
+                            timeout_seconds=effective_timeout, idle_timeout=True)
                         if args.worker == 'vscode-copilot':
+                            idle_timeout = '--idle-timeout' in command
+                            if idle_timeout:
+                                effective_timeout = inactivity_for_task(args.worker, args.size, override)
                             command.extend(['--timeout-seconds', str(effective_timeout)])
                             result.update(requested_model=command[command.index('--model-id') + 1],
                                           execution_configuration={'transport': 'vscode-language-model-api', 'tools': []})
@@ -554,12 +678,14 @@ def _dispatch(args, *, guard_factory=Guard, store=None, workspaces=None):
                             raise ValueError('Configured official worker executable is unavailable')
                     if args.worker == 'gemini':
                         from antigravity_boundary import verify_prepared
-                        verify_prepared(work, scoped_routes.agy_hook_config((work / 'tree').resolve()) if scoped else None)
+                        verify_prepared(work, scoped_routes.agy_hook_config((work / 'tree').resolve()) if scoped
+                                        else invocation['hook'] if image else None, model=model_tier['model'])
                     result.update(reservation_id=decision['reservation_id'], status='running',
-                                  execution_status='running', started_at=timestamp())
+                                  execution_status='running', started_at=timestamp(),
+                                  execution_timeout_policy='inactivity' if idle_timeout else 'wall-clock',
+                                  timeout_seconds=effective_timeout)
                     if provider:
-                        result.update(timeout_seconds=effective_timeout,
-                                      execution_progress_path=str(work / 'execution-progress.json'),
+                        result.update(execution_progress_path=str(work / 'execution-progress.json'),
                                       partial_response_path=str(work / 'partial-response.txt'))
                     result['orchestration_context']['execution_requested'] = True
                     if 'memory_context' in result:
@@ -570,7 +696,7 @@ def _dispatch(args, *, guard_factory=Guard, store=None, workspaces=None):
                     activity.set('provider_execution')
                     execution_started = True
                     if args.worker == 'local-chat':
-                        payload = local_request(prompt)
+                        payload = local_request(prompt, timeout_seconds=effective_timeout)
                         result['provider_result'] = payload
                         response = payload['message']['content']
                         result.update(model=payload.get('model'), usage={key: payload.get(key)
@@ -579,36 +705,40 @@ def _dispatch(args, *, guard_factory=Guard, store=None, workspaces=None):
                         env = worker_environment()
                         options = {}
                         if args.worker == 'gemini':
-                            from antigravity_boundary import child_environment, MODEL
+                            from antigravity_boundary import child_environment
                             env = child_environment(env)
-                            options = {'protocol': 'antigravity', 'expected_model': MODEL}
+                            options = {'protocol': 'antigravity', 'expected_model': model_tier['model']}
                         elif args.worker == 'codex':
                             import codex_worker
                             env = codex_worker.environment(env)
                             options = {'protocol': 'codex', 'expected_model': codex_model}
-                        if scoped:
+                        if scoped or image:
                             options = {key: invocation[key] for key in ('protocol', 'parser', 'cwd')}
                             options['expected_model'] = invocation.get('expected_model')
                             env = invocation['env']
+                        image_since = time.time()
                         completed = invoke_cloud(command, stdin, work, env,
-                                                 timeout_seconds=result['timeout_seconds'], **options)
+                                                 timeout_seconds=effective_timeout, idle_timeout=idle_timeout,
+                                                 **options)
                         result['process_pid'] = getattr(completed, 'process_pid', None)
                         result['execution_progress'] = getattr(completed, 'progress', None)
-                        if completed.returncode:
-                            progress = result['execution_progress']
+                        progress = result['execution_progress']
+                        verified_terminal = progress is not None and progress.get('terminal_received') is True
+                        if completed.returncode and not verified_terminal:
                             if (args.worker == 'codex' and progress is not None
-                                    and not progress.get('terminal_received') and not progress.get('turn_started')):
+                                    and not progress.get('turn_started')):
                                 # Codex exited before starting a model turn, so nothing was requested.
                                 raise RuntimeError(f'Codex exited {completed.returncode} before starting the task; '
                                                    'inspect private-stderr.txt in the job workspace')
-                            if (args.worker in ('claude', 'vscode-copilot', 'codex') and progress is not None
-                                  and not progress.get('terminal_received')):
+                            if args.worker in ('claude', 'vscode-copilot', 'codex') and progress is not None:
                                 raise WorkerInterrupted('missing_terminal_result', True,
                                                         result['process_pid'], result['execution_progress'])
                             if confirmed_quota_rejection(completed):
-                                guard.block(args.worker)
-                                result['failure_kind'] = 'quota_exhausted'
+                                _record_quota_rejection(guard, args.worker, result)
                             raise RuntimeError(f'Worker exited {completed.returncode}; inspect the recorded failure kind and handoff receipt')
+                        if completed.returncode:
+                            # The protocol validated a terminal result before the wrapper exited.
+                            result['transport_exit_code'] = completed.returncode
                         payload = json.loads(completed.stdout)
                         if not isinstance(payload, dict):
                             raise ValueError('Worker result must be a JSON object')
@@ -618,15 +748,37 @@ def _dispatch(args, *, guard_factory=Guard, store=None, workspaces=None):
                                       model=payload.get('model'))
                         if payload.get('is_error') or str(payload.get('status', '')).lower() in ('error', 'failed'):
                             if confirmed_quota_rejection(completed):
-                                guard.block(args.worker)
-                                result['failure_kind'] = 'quota_exhausted'
+                                _record_quota_rejection(guard, args.worker, result)
                             raise RuntimeError('Worker reported an unsuccessful task')
+                        if args.worker in ('gemini', 'grok', 'claude', 'codex'):
+                            from model_tiers import model_evidence
+                            evidence = model_evidence(args.worker, result['requested_model'], payload)
+                            result['model_evidence'] = evidence
+                            if evidence['status'] == 'mismatch':
+                                result['failure_kind'] = 'model_mismatch'
+                                raise ValueError('The provider reported a different model from the selected route.')
                         response = payload.get('text') or payload.get('response') or payload.get('result')
+                        if image:
+                            # Collected before the answer check, so a made image is kept either way.
+                            try:
+                                collected = image_routes.collect(args.worker, payload, store.root / job_id / 'images',
+                                                                 since=image_since, env=env)
+                            except (ImageHeld, OSError, KeyError) as exc:
+                                raise RuntimeError(f'The image files could not be collected: {exc}') from exc
+                            result['image']['images'] = collected
+                            if not collected:
+                                raise ValueError('The image task finished without an image file.')
                     if not isinstance(response, str) or not response.strip():
                         raise ValueError('Worker returned no answer')
+                    progress = result.get('execution_progress') or {}
+                    if args.worker == 'grok' and progress.get('output_mode') == 'buffered-json':
+                        try:
+                            result['execution_progress'] = persist_buffered_answer(work, progress, response)
+                        except OSError as exc:
+                            result['cleanup_errors'].append({'step': 'answer_preview', 'error': type(exc).__name__})
                     result.update(status='awaiting_review', execution_status='succeeded',
                                   review_status='pending', response=response)
-    except (BoundaryHeld, ScopedHeld, StorageLimitError, OperatingContextError) as exc:
+    except (BoundaryHeld, ScopedHeld, ImageHeld, StorageLimitError, OperatingContextError) as exc:
         result.update(status='held', execution_status='held', reason=str(exc))
     except WorkerInterrupted as exc:
         uncertain = True
@@ -666,6 +818,8 @@ def _dispatch(args, *, guard_factory=Guard, store=None, workspaces=None):
                         actions.append(('refresh', lambda: queue_usage_refresh(guard, provider, result, 'after')))
                     elif provider != 'vscode-copilot':
                         actions.append(('refresh', lambda: guard.refresh(provider)))
+            elif token and provider and result.get('error') == 'idle_timeout' and advisory_mode(guard):
+                actions.append(('refresh', lambda: queue_usage_refresh(guard, provider, result, 'after')))
             actions.extend([('dashboard', guard.dashboard), ('alerts', guard.alerts)])
             for label, action in actions:
                 try:
@@ -723,7 +877,6 @@ def _dispatch(args, *, guard_factory=Guard, store=None, workspaces=None):
 
 def select_auto_worker(args, *, root=ROOT):
     """Resolve `run auto` to the least-used eligible non-lead family of the run."""
-    from orchestration_context import selected_run
     from team_balance import select_worker
     run = selected_run(args)
     if run is None:
@@ -782,7 +935,7 @@ def main(argv=None):
         return 2 if memory_error else 0
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('worker', choices=['auto', 'gemini', 'grok', 'claude', 'codex', 'local-chat', 'vscode-copilot'],
-                        help='auto picks the eligible non-lead family with the fewest tasks in the run')
+                        help='auto uses the saved run policy and team mix to select an eligible worker')
     parser.add_argument('--prompt-file', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True, help='New JSON file; claimed before any model call')
     parser.add_argument('--size', choices=['tiny', 'small', 'medium', 'large'], default='small')
@@ -792,35 +945,53 @@ def main(argv=None):
     parser.add_argument('--category', default='general', help='Work category, e.g. coding, research, design, narration or review')
     parser.add_argument('--tier', choices=['best', 'balanced', 'economy'],
                         help='Model tier for codex, claude, grok or gemini; defaults to the run/global team mix')
+    parser.add_argument('--gemini-model', choices=['gemini-4-neon-xhigh', 'gemini-4-carbon-high', 'gemini-3.8-flash-high'],
+                        help='Exact verified Antigravity model when no tier is given')
     parser.add_argument('--claude-model', choices=['sonnet', 'opus', 'haiku', 'fable', 'claude-fable-5'],
                         default=None, help='Override the configured Claude worker model; paused families remain held')
-    parser.add_argument('--claude-effort', choices=['low', 'medium', 'high'], default=None,
+    from worker_models import CODEX_REQUESTS, EFFORTS
+    parser.add_argument('--claude-effort', choices=EFFORTS['claude'], default=None,
                         help='Override the tier effort for Claude')
-    parser.add_argument('--codex-model', choices=['astra', 'sol'], default=None,
+    parser.add_argument('--codex-model', choices=tuple(CODEX_REQUESTS), default=None,
                         help='Explicit Codex model when no --tier is given; defaults to the team-mix tier')
-    parser.add_argument('--codex-effort', choices=['low', 'medium', 'high'], default=None,
+    parser.add_argument('--codex-effort', choices=EFFORTS['codex'], default=None,
                         help='Override the tier effort for Codex')
     parser.add_argument('--require-brief-check', action='store_true', help='Hold incomplete briefs before reserving allowance or calling a worker')
     parser.add_argument('--project', help='Stable project identifier, used with --assignment-id')
     parser.add_argument('--run', type=Path, help='Exact orchestration run; requires current startup context (also inferred from an output inside a run)')
     parser.add_argument('--assignment-id', help='Stable assignment key; repeated requests reuse the original task')
+    parser.add_argument('--expected-lead', type=json.loads, help='Require this exact recorded owner, session and generation')
     parser.add_argument('--revision-of', help='Previous job ID for a deliberate revision under a new assignment key')
     parser.add_argument('--skill-plan', help='Exact project-scoped, lead-reviewed skill plan; loads instructions only for this task')
     memory = parser.add_mutually_exclusive_group()
     memory.add_argument('--memory-query', help='Override task-label recall with this bounded query in --project')
     memory.add_argument('--no-memory', action='store_true', help='Disable default reviewed-memory recall for this assignment')
+    parser.add_argument('--memory-jev', action='store_true',
+                        help='Request configured paid Jev ranking even for a direct memory match')
     parser.add_argument('--memory-profile', choices=PROFILES,
                         help='Evidence needs for the task role; defaults to the work category, independently of worker identity')
-    parser.add_argument('--timeout-seconds',type=int,help='Explicit hosted-worker deadline, 30..1800 seconds; changes assignment identity')
+    parser.add_argument('--timeout-seconds',type=int,help='Silence window (30..1800 seconds). Gemini Neon defaults to 1800s. Legacy 540s silence requests use 1800s. Older VS Code bridges use a fixed deadline.')
     parser.add_argument('--fallback-worker', action='append', choices=['claude', 'grok', 'codex', 'gemini', 'local-chat'], default=[],
                         help='Suitable approved alternate for confirmed quota limits; repeat to set the order')
     parser.add_argument('--worktree-from', type=Path,
                         help='Scoped mode: the worker edits a disposable worktree of this repository with file tools only')
     parser.add_argument('--worktree-ref', default='HEAD', help='Commit or ref for the scoped worktree (default HEAD)')
+    parser.add_argument('--image-task', action='store_true',
+                        help='Image mode (codex or gemini): the worker may only generate images; needs a current '
+                             'image proof. Images are collected into the task folder. See docs/image-workers.md')
+    parser.add_argument('--image-ref', action='append', type=Path,
+                        help='Reference image for --image-task, copied into the job folder (repeat, at most 8)')
     parser.add_argument('--no-auto-fallback', action='store_true',
                         help='Disable configured alternates for a task with narrower provider scope')
     from task_handoff import apply_automatic_fallbacks, dispatch_with_handoff
     args = parser.parse_args(argv)
+    if args.image_task:
+        # Only the image routes can take over an image task, and only when named.
+        if args.worker not in image_routes.ROUTES:
+            parser.error('--image-task needs the codex or gemini worker')
+        if any(worker not in image_routes.ROUTES for worker in args.fallback_worker):
+            parser.error('an image task can fall back only to codex or gemini')
+        args.no_auto_fallback = True
     selection = None
     if args.worker == 'auto':
         selection = select_auto_worker(args)
@@ -839,12 +1010,14 @@ def main(argv=None):
         'review_status', 'worker', 'canonical_result', 'requested_output', 'export_status', 'export_error',
         'reservation_id', 'reservation_state', 'reason', 'error', 'cleanup_errors', 'contribution_audit',
         'assignment_id', 'assignment_project_id', 'assignment_reused', 'reuse_state', 'repeated_requested_output', 'brief_check',
-        'handoff_chain', 'handoff_from_job_id', 'handoff_reason', 'failure_kind')}
+        'handoff_chain', 'handoff_from_job_id', 'handoff_reason', 'failure_kind', 'image', 'timeout_advice')}
     if result.get('brief_check'):
         summary['brief_check'] = {key: result['brief_check'].get(key)
                                   for key in ('ok', 'missing', 'errors', 'warnings', 'character_count')}
     if selection is not None:
         summary['balanced_selection'] = {key: selection[key] for key in ('worker', 'eligible', 'ineligible')}
+    if result.get('lead_readiness'):
+        summary['lead_readiness'] = result['lead_readiness']
     # A Claude Code lead hears each finished worker through OpenWhispr; best effort only.
     from worker_readback import announce_worker_result
     summary['readback'] = announce_worker_result(result)

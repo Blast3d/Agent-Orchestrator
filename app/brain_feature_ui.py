@@ -11,6 +11,10 @@ function filterLoadedLibrary(rows,status,tags,mode){
   });
 }
 function libraryTagControls(){
+  const group=el('details','tag-filter');
+  group.open=Boolean(state.tagFilters?.length||state.tagsOpen);
+  group.addEventListener('toggle',()=>{if(group.isConnected)state.tagsOpen=group.open;});
+  group.append(el('summary','',state.tagFilters?.length?'Tags · '+state.tagFilters.join(', '):'Filter by tag'));
   const host=el('div','filters'),label=el('label','','Tags (comma separated)'),input=el('input');
   input.id='library-tags';input.maxLength=500;input.value=(state.tagFilters||[]).join(', ');
   input.setAttribute('aria-label','Filter loaded library by tags');
@@ -18,33 +22,38 @@ function libraryTagControls(){
   label.append(input);const mode=el('select');mode.id='library-tag-mode';mode.setAttribute('aria-label','Tag matching');
   for(const [value,text] of [['all','Match all tags'],['any','Match any tag']]){const option=el('option','',text);option.value=value;mode.append(option);}
   mode.value=state.tagMatch||'all';mode.addEventListener('change',()=>{state.tagMatch=mode.value;render();});
-  host.append(label,mode,button('Clear tags',()=>{state.tagFilters=[];render();}));return host;
+  host.append(label,mode,button('Clear tags',()=>{state.tagFilters=[];render();}));group.append(host);return group;
 }
 async function renderSourceCheck(host,memory,actions){
   if(memory.status!=='pending')return;
-  const box=section('Current source check'),badge=el('p','pill','Checking source...');
+  const box=section('Source verification'),badge=el('p','pill','Checking source…');
+  badge.setAttribute('role','status');
   badge.id='source-check-status';const approve=[...actions.querySelectorAll('button')].find(node=>node.textContent==='Approve memory');
-  const recheck=button('Check source again',check);box.append(badge,recheck);host.append(box);
+  const recheck=button('Check source again',check);
+  box.className='source-check';box.append(badge,recheck);
+  host.querySelector('.detail-section')?.before(box);
+  if(!box.parentElement)actions.before(box);
   async function check(){
-    const project=state.project;badge.textContent='Checking source...';recheck.disabled=true;if(approve)approve.disabled=true;
+    const project=state.project;badge.textContent='Checking source…';recheck.disabled=true;if(approve)approve.disabled=true;
     try{const receipt=await api('/api/source-check?project_id='+encodeURIComponent(project)+'&memory_id='+encodeURIComponent(memory.id));
       if(state.project!==project||state.detail?.id!==memory.id||!box.isConnected)return;
-      badge.textContent='Source '+receipt.status+' / '+receipt.reason;
+      badge.textContent=receipt.approval_ready?'Verified against the current source.':receipt.reason;
       badge.className='pill '+(receipt.status==='current'&&receipt.approval_ready?'active':'pending');
       if(approve)approve.disabled=!receipt.approval_ready;
-    }catch(error){if(box.isConnected)badge.textContent='Source unavailable / '+error.message;}
+    }catch(error){if(box.isConnected)badge.textContent='Source unavailable. '+error.message;}
     finally{recheck.disabled=false;}
   }
   await check();
 }
 function selectedRecallPanel(found){
-  const host=el('section','review-info');host.id='recall-selection';host.append(el('h3','','Selected recall context'));
+  const host=el('details');host.id='recall-selection';host.append(el('summary','','Select memories for context'));
   if(!found.trace_id){host.append(el('p','','This search has no saved recall receipt. Search again before preparing context.'));return host;}
   const key=state.project+'/'+found.trace_id;if(recallSelection.key!==key){recallSelection.key=key;recallSelection.ids.clear();}
   const choices=el('div'),count=el('p'),output=el('pre','evidence-preview'),exclusions=el('ul');output.id='context-output';output.hidden=true;exclusions.id='context-excluded';exclusions.hidden=true;
   const preview=button('Preview selected context',()=>prepare(false)),copy=button('Copy freshly checked context',()=>prepare(true));
   preview.id='context-preview';copy.id='context-copy';const inputs=[];
-  function update(){count.textContent=recallSelection.ids.size+' of 24 selected. Preview and Copy each check current evidence.';
+  choices.className='context-choices';
+  function update(){count.textContent=recallSelection.ids.size+' of '+inputs.length+' selected. Preview and Copy recheck each source.';
     preview.disabled=copy.disabled=recallSelection.busy||!recallSelection.ids.size;
     for(const input of inputs)input.disabled=recallSelection.busy||(!input.checked&&recallSelection.ids.size>=24);}
   for(const memory of (found.results||[]).slice(0,24)){
@@ -59,7 +68,8 @@ function selectedRecallPanel(found){
       output.textContent=receipt.context;output.hidden=false;
       exclusions.replaceChildren();for(const item of receipt.excluded.slice(0,24))exclusions.append(el('li','',item.memory_id+' / '+item.reason));exclusions.hidden=!receipt.excluded.length;
       if(toClipboard){if(!receipt.memory_ids.length)throw new Error('No selected evidence is current; nothing was copied.');await navigator.clipboard.writeText(receipt.context);}
-      notice((toClipboard?'Copied':'Previewed')+' '+receipt.memory_ids.length+' memories after fresh checks; '+receipt.excluded.length+' excluded.');
+      notice((toClipboard?'Copied':'Previewed')+' '+receipt.memory_ids.length+
+        (receipt.memory_ids.length===1?' memory. ':' memories. ')+receipt.excluded.length+' excluded.');
     }catch(error){notice(error.message,true);}finally{recallSelection.busy=false;update();}
   }
   host.append(choices,count,preview,copy,output,exclusions);update();return host;

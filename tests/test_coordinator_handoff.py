@@ -131,6 +131,29 @@ class CoordinatorTests(unittest.TestCase):
                 self.claim(prepared, quota=quota)
             self.assertEqual(before, self.coordinator.path.read_bytes())
 
+    def test_completed_run_rejects_pending_claim_before_reading_quota(self):
+        pending = self.prepare()
+        write_json(self.run / 'run.json', dict(self.manifest, status='completed'))
+        quota = Quota()
+        with self.assertRaisesRegex(ValueError, 'run has finished'):
+            self.claim(pending, quota=quota)
+        self.assertEqual(self.coordinator.read(), pending)
+        self.assertEqual(quota.calls, [])
+
+    def test_run_finished_during_quota_check_rejects_pending_claim(self):
+        pending = self.prepare()
+        quota = Quota()
+        refresh = quota.refresh
+
+        def complete_while_reading_quota(provider):
+            write_json(self.run / 'run.json', dict(self.manifest, status='completed'))
+            return refresh(provider)
+
+        with patch.object(quota, 'refresh', side_effect=complete_while_reading_quota):
+            with self.assertRaisesRegex(ValueError, 'run has finished'):
+                self.claim(pending, quota=quota)
+        self.assertEqual(self.coordinator.read(), pending)
+
     def test_corrupt_usage_state_cannot_claim(self):
         prepared = self.prepare()
         quota = Quota()

@@ -1,17 +1,16 @@
 # Distribute useful work across providers
 
-The user's October 21, 2026 requirement replaces the earlier two-family minimum:
-every orchestration run gives accepted work to **every non-lead family**, and those
-families share the accepted worker tasks **near-equally**. With Claude leading,
-the workers are Codex (OpenAI), Grok (xAI) and Gemini (Google). With ASTRA or Sol
-leading, they are Claude (Anthropic), Grok and Gemini. Gemini runs on Google's
-best verified tier for this account's Antigravity route (`gemini-3.8-flash-high`
-as of October 21, 2026). Different worker names, roles or interfaces do not
+Every orchestration run gives accepted work to **every non-lead family**.
+New runs use their saved team mix. With Claude leading, the other families are
+Codex (OpenAI), Grok (xAI) and Gemini (Google). With ASTRA or Sol leading, they
+are Claude (Anthropic), Grok and Gemini. With Neon or Carbon leading, they are
+Codex, Claude and Grok. Check the current Google helper with `orchestrator.py tiers`.
+Different worker names, roles or interfaces do not
 establish different families. Copilot counts by its observed model. JEV is
 advisory routing and does not count as a contributing worker family.
 
-The lead's own family is excluded from the balance. Lead-family work, including
-same-family native helpers, is optional and never fills a worker family's share.
+The lead's own family has its own slider. Same-family native helpers cannot
+fill another family's share.
 ASTRA and Sol share OpenAI; Claude uses Anthropic. The legacy `fable` owner key
 denotes the Claude slot; the Fable model remains paused. Use actual execution
 metadata for hosted model identity.
@@ -19,11 +18,11 @@ metadata for hosted model identity.
 ## Build the roster before dispatch
 
 Plan at least one bounded assignment per non-lead family before launching any
-worker, then keep their counts level as the run grows. `orchestrator.py team`
-shows a near-equal allocation for the selected lead, `orchestrator.py balance
+worker, then use the recorded run targets as the run grows. `orchestrator.py team`
+shows an allocation for the selected lead, `orchestrator.py balance
 --run RUN` shows each family's dispatched and accepted counts and the next worker,
-and `orchestrator.py run auto --run RUN ...` dispatches to the least-used eligible
-family, preferring Gemini on ties. Record each assignment's provider, role,
+and `orchestrator.py run auto --run RUN ...` uses the saved policy to choose the next
+eligible family, preferring Gemini on ties. Record each assignment's provider, role,
 deliverable and acceptance check before launch.
 
 Assign review responsibility at the same time. The lead owns acceptance and
@@ -36,9 +35,9 @@ Gemini accepts briefs up to the Windows command-line limit (about 30 KB) and its
 agent deadline follows task size, so it can take the same review and drafting
 work as the others. Split work by independent scope, not by provider limits.
 
-## Balance rule and its limits
+## Earlier runs and common limits
 
-Closeout counts accepted hosted tasks per required family. The spread between the
+**Schema 2 only.** Closeout counts accepted hosted tasks per required family. The spread between the
 most and least used family may not exceed `max(1, ceil(0.15 x highest))`: 3-3-2
 and 10-10-8 pass, 3-3-1 and 10-10-7 hold. A rejected answer does not count, so a
 family whose work was rejected needs another accepted assignment.
@@ -93,8 +92,7 @@ authorize additional usage credits, unrelated exports or model installs.
 
 ## Measure what actually happened
 
-Startup records `provider_policy` (schema 2: required worker families and the
-balance rule). Run-linked dispatch verifies that binding even with `--no-memory`.
+Startup records `provider_policy` with the run’s schema and required families. Run-linked dispatch verifies that binding even with `--no-memory`.
 The `provider_family_coverage` closeout check counts only positively credited
 accepted work: hosted jobs must match canonical successful task/model evidence,
 and native lead work must have a reviewed capture from the exact run. Arbitrary

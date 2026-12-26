@@ -182,6 +182,7 @@ def match_quality(query, rows):
     literals = [t for t in terms if _looks_like_path(t)]
 
     best_coverage = 0.0
+    best_literals = 0
     best_id = None
     candidates = list(rows or [])[:MAX_ROWS]
 
@@ -206,15 +207,19 @@ def match_quality(query, rows):
             return term in tokens or bool(re.search(r'(?<!\w)'+re.escape(term)+r'(?!\w)',blob))
         phrase_fields = [' ' + ' '.join(re.findall(r'[^\W_]+', text.casefold())) + ' '
                          for text in texts] if aliases else []
-        hits = sum(1 for term in terms if present(term) or
-                   (term in aliases and any(' ' + aliases[term] + ' ' in field for field in phrase_fields)))
+        direct = {term for term in terms if present(term)}
+        hits = len(direct) + sum(1 for term, phrase in aliases.items() if term not in direct
+                                 and any(' ' + phrase + ' ' in field for field in phrase_fields))
         coverage = hits / float(len(terms))
         # A filename is only an exact answer when the same row also satisfies
         # the rest of the query, e.g. production versus development config.
         if coverage == 1.0 and (quoted or literals) and all(present(t) for t in quoted + literals):
             return {"level": "exact", "coverage": 1.0, "matched_id": _row_id(row)}
-        if coverage > best_coverage:
+        # Among complete matches prefer a literal identifier over its expanded
+        # phrase, even when the latter appears in a strongly ranked title.
+        if coverage > best_coverage or (coverage == 1.0 and len(direct) > best_literals):
             best_coverage = coverage
+            best_literals = len(direct)
             best_id = _row_id(row)
 
     if best_coverage >= 1.0:
@@ -225,6 +230,29 @@ def match_quality(query, rows):
         level = "none"
         best_id = None
     return {"level": level, "coverage": best_coverage, "matched_id": best_id}
+
+
+def direct_match(query, candidates, quality):
+    """Identify one specific complete match within a fully scanned lexical set.
+
+    A broad one-word hit, a saturated scan, or another complete match can
+    still need ranking even if a title or tag won the lexical tie-break.
+    """
+    seed = quality.get("matched_id")
+    if (quality["level"] not in ("exact", "strong") or seed not in candidates
+            or len(candidates) >= MAX_ROWS):
+        return None
+    terms = query_terms(query)
+    if not terms or len(terms) >= MAX_TERMS or is_relationship_query(query):
+        return None
+    if len(terms) == 1 and not (_identifier_phrases(query, terms) or _QUOTED_RE.search(query)):
+        return None
+    if quality["level"] != "exact" and (_QUOTED_RE.search(query) or any(map(_looks_like_path, terms))):
+        return None  # Split words alone cannot satisfy a literal request.
+    others = [row for key, row in candidates.items() if key != seed]
+    if others and match_quality(query, others)["coverage"] == 1:
+        return None
+    return seed
 
 
 def is_relationship_query(query):

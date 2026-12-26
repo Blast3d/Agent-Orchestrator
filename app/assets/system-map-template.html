@@ -120,11 +120,24 @@
     @media(prefers-reduced-motion:reduce) { * { transition:none!important; scroll-behavior:auto!important } }
     body:has(> .workspace-navigation) .workspace { height:calc(100dvh - 236px) }
   @media print { body { background:#fff; color:#111 } .top { background:#fff; border-color:#ccc } .top .eyebrow,.subtitle { color:#333 } .verified { color:#333 } .workspace { display:block; height:auto } .toolbar,.journeybar,.canvas-wrap,.detail,.map-footer { display:none!important } .list-view { display:block!important; max-height:none; overflow:visible; padding:20px } .list-view ul { border-color:#ddd } .list-node { break-inside:avoid; color:#111; background:#fff!important; border-color:#bbb } .list-node small { color:#333 } }
-  </style>
+    .top{padding:16px 24px;background:var(--ws-surface);border-bottom:1px solid var(--ws-line)}
+  .top h1{font-size:clamp(23px,2.4vw,31px);line-height:1.18;margin:5px 0;letter-spacing:-.03em}
+  .top .subtitle{margin:5px 0;font-size:14px;line-height:1.45}
+  .toolbar,.journeybar{padding:10px 18px;gap:8px}
+  .journey,.journey-label,.control{font-size:13px}
+  .journey{min-height:34px;padding:6px 11px;border-radius:8px}
+  .detail p,.detail li{font-size:14px;line-height:1.55}
+  .detail h2{line-height:1.25;font-size:22px}
+  @media(max-width:760px){
+    .top{padding:12px 16px}.top .subtitle{font-size:13px}
+    .toolbar,.journeybar{padding:10px 14px}.journey-label{display:none}
+    .journeybar{flex-wrap:wrap}.journey{flex:1 1 125px}
+  }
+</style>
 </head>
 <body>
   <header class="top">
-    <div class="topline"><div class="eyebrow">A system you can explore</div><div class="verified">Implemented components</div></div>
+    <div class="topline"><div class="eyebrow">System map</div><div class="verified">Documented components</div></div>
     <h1 id="title">System map</h1>
     <p class="subtitle" id="subtitle">Explore a branch to see what it does and how the parts connect.</p>
   </header>
@@ -216,7 +229,7 @@
     document.title=String(data.title||root.label)+' · System map';
     $('subtitle').textContent=String(data.subtitle||'Explore the implemented system, one connection at a time.');
     const verified = data.verified_at ? new Date(data.verified_at) : null;
-    $('verified-date').textContent=verified && !Number.isNaN(verified.getTime()) ? 'Verified '+verified.toLocaleDateString(undefined,{year:'numeric',month:'short',day:'numeric'}) : 'Verified snapshot';
+    $('verified-date').textContent=verified && !Number.isNaN(verified.getTime()) ? 'Source review '+verified.toLocaleDateString(undefined,{timeZone:'UTC',year:'numeric',month:'short',day:'numeric'}) : 'Source snapshot';
     const announce=text=>{ $('announcement').textContent=text; };
     const layoutStorageKey='orchestrator.system-map.layout.v1:'+root.id;
     const layoutKey=()=>state.journey?'journey:'+state.journey.id:'map';
@@ -366,16 +379,25 @@
       document.querySelectorAll('.list-node').forEach(el=>el.setAttribute('aria-current',String(el.dataset.nodeId===n.id)));
     }
     function renderList() {
+      const view=$('list-view'), key=state.journey?.id || '';
+      // Preserve keyboard focus and scroll when selecting another step in this list.
+      if(view.dataset.journey===key) return;
+      view.dataset.journey=key;
+      view.setAttribute('aria-label',state.journey?.label || 'All implemented components');
       const add=id=>{
         const n=nodes.get(id), li=make('li'), b=make('button','list-node'); b.type='button'; b.dataset.nodeId=id; b.style.setProperty('--node-color',nodeGroup(n).color); b.setAttribute('aria-current',String(id===state.selected)); b.append(make('strong','',n.label),make('small','',n.summary));
         b.addEventListener('click',()=>{ select(id); if(window.innerWidth<=760) $('detail-title').focus({preventScroll:false}); }); li.append(b);
-        if(children.get(id).length) { const list=make('ul'); children.get(id).forEach(c=>list.append(add(c))); li.append(list); } return li;
+        if(!state.journey && children.get(id).length) { const list=make('ul'); children.get(id).forEach(c=>list.append(add(c))); li.append(list); } return li;
       };
-      const ul=make('ul'); ul.append(add(root.id)); $('list-view').replaceChildren(ul);
+      const ul=make('ul');
+      if(state.journey) state.journey.node_ids.forEach(id=>ul.append(add(id)));
+      else ul.append(add(root.id));
+      view.replaceChildren(ul);
+      view.scrollTop=0;
     }
     function render() {
-      finishDrag(null,true); layout(); applyManualPositions(); renderEdges(); renderNodes(); renderDetails();
-      $('node-count').textContent=state.view==='map'?state.visible.length+' of '+nodes.size+' components visible':nodes.size+' implemented components';
+      finishDrag(null,true); layout(); applyManualPositions(); renderEdges(); renderNodes(); renderList(); renderDetails();
+      $('node-count').textContent=(state.view==='map'||state.journey)?state.visible.length+' of '+nodes.size+' components visible':nodes.size+' implemented components';
       $('canvas-hint').textContent=state.journey?state.journey.summary||state.journey.label:'Click cards for details. Drag cards to arrange; drag the background to pan. Scroll to zoom. Alt + arrow keys move a focused card.';
       document.querySelectorAll('.journey').forEach(el=>el.setAttribute('aria-pressed',String(el.dataset.journeyId===state.journey?.id)));
     }
@@ -394,7 +416,9 @@
       if(!nodes.has(id)) return;
       state.selected=id; reveal(id);
       if(options.expand) state.expanded.add(id);
-      if(!options.keepJourney) state.journey=null;
+      // Selecting a step should leave the path and its layout in place.
+      // A connection or search outside that path returns to the full hierarchy.
+      if(!state.journey?.node_ids.includes(id)) state.journey=null;
       closeSearch(); render();
       if(options.center) center(id); else if(options.expand) fit();
       announce(nodes.get(id).label+' selected. Details and connections updated.');
@@ -408,7 +432,17 @@
     function search() {
       const query=$('search').value.trim().toLocaleLowerCase(), target=$('search-results'); target.replaceChildren();
       if(!query) { closeSearch(); return; }
-      const matches=[...nodes.values()].filter(n=>[n.label,n.summary,...n.details,...edges.filter(e=>e.from===n.id||e.to===n.id).map(e=>e.label)].join(' ').toLocaleLowerCase().includes(query)).slice(0,30);
+      // Enter follows the first match. Prefer component names to a mention in a description.
+      function matchRank(n) {
+        const name=n.label.toLocaleLowerCase();
+        if(name===query) return 0;
+        if(name.startsWith(query)) return 1;
+        if(name.includes(query)) return 2;
+        const related=edges.filter(e=>e.from===n.id||e.to===n.id).map(e=>e.label);
+        return [n.summary,...n.details,...related].some(text=>text.toLocaleLowerCase().includes(query)) ? 3 : -1;
+      }
+      const matches=[...nodes.values()].map(node=>({node,rank:matchRank(node)}))
+        .filter(item=>item.rank>=0).sort((a,b)=>a.rank-b.rank).slice(0,30).map(item=>item.node);
       if(!matches.length) target.append(make('p','no-results','No matching component. Try a tool, provider, or part of the workflow.'));
       matches.forEach(n=>{ const b=make('button','search-result'); b.type='button'; b.append(make('span','',n.label),make('small','',nodeGroup(n).label)); b.addEventListener('click',()=>{ select(n.id,{center:true}); $('search').value=''; if(state.view==='list') $('detail-title').focus(); }); target.append(b); });
       target.hidden=false; $('search').setAttribute('aria-expanded','true');
@@ -486,7 +520,7 @@
       if(e.target!==canvas) return;
       if(e.key==='+'||e.key==='=') { e.preventDefault(); zoom(1.2); } else if(e.key==='-') { e.preventDefault(); zoom(1/1.2); } else if(e.key==='0') { e.preventDefault(); fit(); } else if(e.key.startsWith('Arrow')) { e.preventDefault(); const step=e.shiftKey?120:45; if(e.key==='ArrowLeft') state.panX+=step; if(e.key==='ArrowRight') state.panX-=step; if(e.key==='ArrowUp') state.panY+=step; if(e.key==='ArrowDown') state.panY-=step; transform(); }
     });
-    restoreLayouts(); renderList(); setView(window.matchMedia('(max-width:760px)').matches?'list':'map');
+    restoreLayouts(); setView(window.matchMedia('(max-width:760px)').matches?'list':'map');
     let resizeFrame=0; new ResizeObserver(()=>{ cancelAnimationFrame(resizeFrame); resizeFrame=requestAnimationFrame(fit); }).observe($('canvas-wrap'));
   })();
   </script>

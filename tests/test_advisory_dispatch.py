@@ -57,6 +57,15 @@ class AdvisoryDispatchTests(unittest.TestCase):
         self.guard.finish.assert_not_called()
         self.guard.refresh.assert_not_called()
 
+    def test_stalled_turn_requests_updated_quota_while_retaining_reservation(self):
+        self.invoke.side_effect = WorkerInterrupted('idle_timeout', True, 1234, {})
+        result = self.run_task()
+        self.assertEqual(result['execution_status'], 'uncertain')
+        self.assertEqual(result['reservation_state'], 'held_for_reconciliation')
+        self.assertEqual(result['background_quota_refresh']['after']['status'], 'queued')
+        self.guard.finish.assert_not_called()
+        self.guard.refresh.assert_not_called()
+
 
 class AdvisoryRoutingTests(unittest.TestCase):
     def setUp(self):
@@ -136,6 +145,10 @@ class AdvisoryRoutingTests(unittest.TestCase):
             self.cache(worker, 16, stale=True)
         self.args.worker = 'codex'
         self.args.fallback_worker = ['claude', 'grok']
+        payload = self.invoke.return_value
+        answer = json.loads(payload.stdout)
+        answer['modelUsage'] = {'grok-4.6-build': {}}
+        payload.stdout = json.dumps(answer)
         result = self.run_plan()
         self.assertEqual(result['execution_status'], 'succeeded')
         self.assertEqual(result['worker'], 'grok')

@@ -22,9 +22,10 @@ _STATES = frozenset({
 })
 _PROCESS = frozenset({
     'starting', 'running', 'exited', 'timeout', 'interrupted', 'process_io_error',
-    'missing_terminal_result', 'output_limit',
+    'missing_terminal_result', 'output_limit', 'idle_timeout', 'terminal_cleanup',
 })
 _OUTPUT = frozenset({'stream-json', 'buffered-json'})
+_TIMEOUT_POLICIES = frozenset({'wall-clock', 'inactivity'})
 _INT_FIELDS = frozenset({
     'event_count', 'answer_chars', 'retry_count', 'malformed_events',
     'last_retry_status', 'stdout_chars', 'stderr_chars',
@@ -32,13 +33,15 @@ _INT_FIELDS = frozenset({
 })
 _FLOAT_FIELDS = frozenset({
     'first_event_s', 'first_answer_s', 'last_event_s', 'elapsed_s',
-    'timeout_seconds', 'last_retry_delay_ms',
+    'timeout_seconds', 'last_retry_delay_ms', 'idle_for_s', 'last_activity_s',
 })
 _BOOL_FIELDS = frozenset({
     'terminal_received', 'preview_truncated', 'output_truncated', 'stderr_truncated',
+    'local_process_terminated',
 })
 _SAFE_PROGRESS_KEYS = (
-    _INT_FIELDS | _FLOAT_FIELDS | _BOOL_FIELDS | {'state', 'model', 'process_status', 'output_mode'}
+    _INT_FIELDS | _FLOAT_FIELDS | _BOOL_FIELDS
+    | {'state', 'model', 'process_status', 'output_mode', 'timeout_policy'}
 )
 
 
@@ -201,6 +204,9 @@ def _clean_progress(raw: dict) -> tuple[dict, list[str]]:
         elif key == 'output_mode':
             if isinstance(value, str) and value in _OUTPUT:
                 cleaned[key] = value
+        elif key == 'timeout_policy':
+            if isinstance(value, str) and value in _TIMEOUT_POLICIES:
+                cleaned[key] = value
         elif key in _BOOL_FIELDS:
             if isinstance(value, bool):
                 cleaned[key] = value
@@ -235,6 +241,69 @@ def _empty_progress():
         'saved_at': None,
         'timeout_known': False,
     }
+
+
+def apply_recorded_timing(progress, data):
+    """Keep saved watchdog mode, duration and cause consistent across the views."""
+    if not isinstance(data, dict):
+        return
+    embedded = data.get('execution_progress')
+    embedded = embedded if isinstance(embedded, dict) else {}
+    for candidate in (data.get('execution_timeout_policy'), data.get('timeout_policy'),
+                      embedded.get('timeout_policy'), progress.get('timeout_policy')):
+        if isinstance(candidate, str) and candidate in _TIMEOUT_POLICIES:
+            progress['timeout_policy'] = candidate
+            break
+    timeout = _canonical_timeout(data) or _canonical_timeout(embedded)
+    if timeout is not None:
+        progress['timeout_seconds'] = timeout
+        progress['timeout_known'] = True
+    for key in ('idle_for_s', 'last_activity_s', 'elapsed_s'):
+        if _finite_nonnegative(embedded.get(key)):
+            progress[key] = embedded[key]
+    if isinstance(embedded.get('local_process_terminated'), bool):
+        progress['local_process_terminated'] = embedded['local_process_terminated']
+    for candidate in (embedded.get('process_status'), data.get('process_status'), data.get('error')):
+        if isinstance(candidate, str) and candidate in _PROCESS:
+            progress['process_status'] = candidate
+            break
+
+
+def stale_execution(data, progress, now=None):
+    """Return the last observed duration and reason, or None for a current record.
+
+    invoke_cloud writes progress every two seconds even while a model is
+    silent. The mtime measures the supervisor, not provider activity. Missing
+    evidence never releases a reservation or changes a canonical result.
+    """
+    if data.get('status') != 'running' or data.get('execution_status') != 'running':
+        return None
+    if data.get('finalized_at') or data.get('ended_at'):
+        return None
+    start = _time(data.get('started_at'))
+    if not start:
+        return None
+    start = datetime.fromisoformat(start)
+    now = now or datetime.now(timezone.utc)
+    saved = _time(progress.get('saved_at')) if progress.get('present') else None
+    saved = datetime.fromisoformat(saved) if saved else None
+    observed = progress.get('elapsed_s')
+    # File timestamps and the read-side clock may be slightly out of sync.
+    if saved and (saved - start).total_seconds() >= -5 and (saved - now).total_seconds() <= 5:
+        if (now - saved).total_seconds() <= 60:
+            return None
+        duration = max(0, (saved - start).total_seconds())
+        if _finite_nonnegative(observed) and observed <= duration + 2:
+            duration = observed
+        if progress.get('terminal_received') is True:
+            return duration, 'Final response reported but not saved as complete. Verify before retrying.'
+        return duration, 'Worker updates stopped. Check the original task before retrying.'
+    # Without a usable heartbeat, allow at least the entire declared window.
+    # Some legacy adapters do not write progress while they run.
+    timeout = _canonical_timeout(data) or _canonical_timeout(progress)
+    if timeout and (now - start).total_seconds() > timeout + 60:
+        return None, 'No recent worker status. Check the original task before retrying.'
+    return None
 
 
 def _read_progress(job_id: str, workspaces_root: Path, notices: list[str]) -> dict:
@@ -479,7 +548,6 @@ def enrich_task(row, data, *, tasks_root, workspaces_root, current_known=False):
     }
     lineage = []
     recorded_size = _canonical_size(data if isinstance(data, dict) else {})
-    recorded_timeout = _canonical_timeout(data if isinstance(data, dict) else {})
     if _HEX.fullmatch(job_id):
         progress = _read_progress(job_id, Path(workspaces_root), notices)
         preview = _read_preview(job_id, Path(workspaces_root), notices)
@@ -490,11 +558,15 @@ def enrich_task(row, data, *, tasks_root, workspaces_root, current_known=False):
             lineage = []
     if recorded_size is not None:
         progress['size'] = recorded_size
-    if recorded_timeout is not None:
-        progress['timeout_seconds'] = recorded_timeout
-        progress['timeout_known'] = True
-    elif progress.get('present') and not progress.get('timeout_known'):
-        notices.append('No recorded deadline was saved with this progress snapshot.')
+    apply_recorded_timing(progress, data)
+    if row.get('state') == 'working':
+        stale = stale_execution(data, progress)
+        if stale:
+            row.update(state='stale', group='Needs attention',
+                       label='Worker updates stopped', next_step=stale[1])
+    if progress.get('present') and not progress.get('timeout_known'):
+        label = 'inactivity limit' if progress.get('timeout_policy') == 'inactivity' else 'deadline'
+        notices.append(f'No recorded {label} was saved with this progress snapshot.')
     if progress.get('preview_truncated') is True:
         preview['truncated'] = True
         preview['source_truncated'] = True

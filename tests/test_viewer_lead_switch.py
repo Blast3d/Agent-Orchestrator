@@ -10,7 +10,7 @@ from coordinator_viewer_page import PAGE
 
 STATE = r'''{lead:'astra',runner_up:'claude',codex_lead:'astra',options:[
  {id:'claude',label:'Claude',model_label:'Opus 5.5',available:true},
- {id:'astra',label:'ASTRA',model_label:'GPT-6-Astra',available:true},
+ {id:'astra',label:'ASTRA',model_label:'GPT-6.3-Astra',available:true},
  {id:'sol',label:'Sol',model_label:'GPT-6-Sol',available:true}]}'''
 
 
@@ -36,6 +36,8 @@ let api=async()=>{throw Error('No request expected');};
 api=async(path,body)=>{assert.equal(path,'/api/lead');assert.equal(body,undefined);return ''' + STATE + r''';};
 await loadLead();
 assert.equal($('lead-astra').checked,true);assert.equal($('lead-sol').checked,false);
+assert.equal($('lead-astra-model').textContent,'GPT-6.3-Astra');
+assert.equal($('crumb-lead-name').textContent,'ASTRA · GPT-6.3-Astra');
 assert.equal($('lead-sol-model').textContent,'GPT-6-Sol');assert.equal($('lead-claude').disabled,false);
 assert.equal($('lead-save').hidden,true);assert.equal($('lead-save').disabled,true);
 assert.match($('lead-note').textContent,/New runs start with ASTRA/);assert.match($('lead-note').textContent,/Runner-up.*Claude/);
@@ -85,10 +87,38 @@ assert.equal($('lead-claude').disabled,true);assert.equal($('lead-claude-model')
 assert.match($('lead-note').textContent,/Claude is unavailable: Claude Fable is paused/);
 ''')
 
+    def test_claude_model_choice_is_staged_then_saved(self):
+        state = STATE.replace("{lead:'astra'", "{lead:'claude'").replace(
+            "model_label:'Opus 5.5',available:true}",
+            "model:'claude-opus-5-5',model_label:'Opus 5.5',available:true,models:["
+            "{model:'claude-opus-5-6',model_label:'Opus 5.6',available:true},"
+            "{model:'claude-sonnet-5-6',model_label:'Sonnet 5.6',available:true},"
+            "{model:'claude-opus-5-5',model_label:'Opus 5.5',available:true}]}")
+        self.run_js(r'''
+const document={createElement:()=>({})};globalThis.document=document;
+const select=$('lead-claude-select');select.replaceChildren=(...rows)=>{select.rows=rows;};
+const requests=[];
+api=async(path,body)=>{requests.push(body);return ''' + state + r''';};
+await loadLead();
+assert.equal($('lead-claude-choice').hidden,false);assert.equal(select.value,'claude-opus-5-5');
+assert.deepEqual(select.rows.map(row=>row.textContent),['Opus 5.6','Sonnet 5.6','Opus 5.5']);
+assert.equal($('lead-save').hidden,true);
+select.value='claude-opus-5-6';select.listeners.change();
+assert.equal($('lead-save').hidden,false);assert.equal($('lead-claude-model').textContent,'Opus 5.6');
+assert.match($('lead-note').textContent,/Save to start new runs with Claude Opus 5\.6/);
+await loadLead();assert.equal(select.value,'claude-opus-5-6');
+$('lead-astra').listeners.change();assert.equal($('lead-claude-choice').hidden,true);
+$('lead-claude').listeners.change();
+await $('lead-save').listeners.click();
+assert.deepEqual(requests.at(-1),{lead:'claude',model:'claude-opus-5-6'});
+assert.equal($('lead-save').hidden,true);
+''')
+
     def test_page_has_labelled_radio_group_save_button_and_shared_allowance_note(self):
         for lead in ('claude', 'astra', 'sol'):
             self.assertIn(f'id="lead-{lead}" type="radio" name="lead"', PAGE)
         self.assertIn('<legend class="sr-only">Lead orchestrator</legend>', PAGE)
+        self.assertIn('id="lead-astra-model">GPT-6.3-Astra</small>', PAGE)
         self.assertIn('id="lead-save"', PAGE)
         self.assertIn('ASTRA and Sol share one Codex allowance', PAGE)
         self.assertIn("$('owner').textContent = data.lead_label || label(data.owner) || 'Unassigned';", PAGE)

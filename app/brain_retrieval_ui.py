@@ -10,7 +10,7 @@ function retrievalSummary(searchResult) {
   card.style.maxWidth = "100%";
   card.style.alignItems = "stretch";
   card.style.justifyContent = "flex-start";
-  var heading = el("h3", "", "How this memory was found");
+  var heading = el("h3", "", "How recall worked");
   heading.style.margin = "0";
   card.appendChild(heading);
 
@@ -67,7 +67,7 @@ function retrievalSummary(searchResult) {
 
   var nMem = Array.isArray(sr.results) ? sr.results.length : "Unknown";
   var charPart = isMissing(sr.context_chars) ? "Unknown" : String(sr.context_chars);
-  addLine("muted", nMem + " memories supplied · " + charPart + " context characters");
+  addLine("muted", nMem + (nMem === 1 ? " memory" : " memories") + " supplied · " + charPart + " context characters");
   if (r.budget && typeof r.budget === "object") {
     addLine("muted", "Recall depth: " + asText(r.budget.depth) + ". Up to " + asText(r.budget.limit) +
       " memories / " + asText(r.budget.max_chars) + " characters. " + asText(r.candidate_count) + " local candidates found.");

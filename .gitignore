@@ -18,6 +18,7 @@ python/
 config/antigravity-boundary.json
 config/*
 !config/skill-packs.json
+!config/routing-evidence.json
 docs/validation.json
 *.zip
 *.sqlite*
@@ -25,3 +26,5 @@ docs/validation.json
 !/.env.example
 output/
 .playwright-cli/
+/.agents/mcp_config.json
+/.agents/mcp_config.lock

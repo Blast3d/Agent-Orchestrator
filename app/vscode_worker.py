@@ -12,6 +12,8 @@ def main():
     parser.add_argument('--endpoint', type=Path, required=True)
     parser.add_argument('--model-id', required=True)
     parser.add_argument('--timeout-seconds', type=int, default=120)
+    parser.add_argument('--idle-timeout', action='store_true',
+                        help='Request an inactivity window from a bridge that advertises it')
     parser.add_argument('--output-format', choices=['stream-json'], required=True)
     args = parser.parse_args()
     if not args.endpoint.resolve().is_relative_to(ENDPOINTS.resolve()):
@@ -20,9 +22,12 @@ def main():
     if len(raw) > 32768:
         raise ValueError('The VS Code brief exceeds 32 KB; split it into smaller tasks.')
     data = endpoint(args.endpoint)
+    task = {'prompt': raw.decode('utf-8'), 'model': args.model_id,
+            'timeout_seconds': args.timeout_seconds}
+    if args.idle_timeout:
+        task['timeout_policy'] = 'inactivity'
     try:
-        response = request(data, '/task', {'prompt': raw.decode('utf-8'), 'model': args.model_id,
-            'timeout_seconds': args.timeout_seconds}, timeout=args.timeout_seconds + 5)
+        response = request(data, '/task', task, timeout=args.timeout_seconds + 5)
     except urllib.error.HTTPError as error:
         # These statuses are rejected by the bridge before a model starts.
         if error.code in (400, 403, 404, 409, 413):

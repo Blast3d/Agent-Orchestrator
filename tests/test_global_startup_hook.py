@@ -10,6 +10,18 @@ SPEC.loader.exec_module(INSTALL)
 
 
 class StartupHookTests(unittest.TestCase):
+    def test_task_guides_ship_without_installing_tools_or_overwriting_other_skills(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            root = Path(__file__).resolve().parents[1]
+            INSTALL.install_task_skills(root, home)
+            INSTALL.install_task_skills(root, home)
+            for profile in ('.agents', '.claude', '.codex'):
+                for name in ('video-production', 'blender-animation', 'desktop-regression'):
+                    installed = home / profile / 'skills' / name / 'SKILL.md'
+                    self.assertEqual(installed.read_bytes(), (root / 'skills' / name / 'SKILL.md').read_bytes())
+                self.assertFalse((home / profile / 'config.toml').exists())
+
     def test_every_discovery_mirror_preserves_provider_identity_verbatim(self):
         with tempfile.TemporaryDirectory() as directory:
             root, home = Path(directory) / 'app', Path(directory) / 'home'
@@ -28,6 +40,21 @@ class StartupHookTests(unittest.TestCase):
                     self.assertEqual((mirror / 'SKILL.md').read_bytes(), (source / 'SKILL.md').read_bytes())
                     self.assertEqual((mirror / 'references/provider-routing.md').read_bytes(),
                                      (source / 'references/provider-routing.md').read_bytes())
+
+    def test_takeover_updates_existing_mirrors_without_adding_to_discovery(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root, home = Path(directory) / 'app', Path(directory) / 'home'
+            source = root / 'skills/orchestrator-takeover/SKILL.md'
+            source.parent.mkdir(parents=True)
+            source.write_text('disable-model-invocation: true\n', encoding='utf-8')
+            shared = home / '.agents/skills/orchestrator-takeover/SKILL.md'
+            INSTALL.install_takeover_mirrors(root, home)
+            self.assertFalse(shared.exists())
+            shared.parent.mkdir(parents=True)
+            shared.write_text('old', encoding='utf-8')
+            INSTALL.install_takeover_mirrors(root, home)
+            self.assertEqual(shared.read_bytes(), source.read_bytes())
+            self.assertEqual((home / '.claude/skills/orchestrator-takeover/SKILL.md').read_bytes(), source.read_bytes())
 
     def test_preserves_personal_text_and_replaces_only_managed_block(self):
         with tempfile.TemporaryDirectory() as directory:

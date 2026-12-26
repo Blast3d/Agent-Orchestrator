@@ -1,0 +1,107 @@
+{
+  "reviewed_on": "2026-12-02",
+  "signals": [
+    {
+      "id": "terminal-bench-opus",
+      "profile": "coding",
+      "family": "Anthropic",
+      "model": "claude-opus-5-5",
+      "points": 5,
+      "title": "Opus 5.5 on Terminal-Bench 4.1",
+      "url": "https://www.tbench.ai/",
+      "finding": "Claude Code with Opus 5.5 max resolved 65.8% ±3.1 points. Higher point estimate on this terminal suite, with uncertainty overlapping other frontier results."
+    },
+    {
+      "id": "terminal-bench-astra",
+      "profile": "coding",
+      "family": "OpenAI",
+      "model": "gpt-6.2-astra",
+      "points": 4,
+      "title": "GPT-6.2 Astra on Terminal-Bench 4.1",
+      "url": "https://www.tbench.ai/",
+      "finding": "Codex with GPT-6.2 Astra max resolved 62.1% ±2.3 points. OpenAI also reports strengths on complex code changes; the app's effort setting can differ."
+    },
+    {
+      "id": "terminal-bench-carbon",
+      "profile": "coding",
+      "family": "Google",
+      "model": "gemini-4-carbon-high",
+      "points": 4,
+      "title": "Gemini 4 Carbon on Terminal-Bench 4.1",
+      "url": "https://www.tbench.ai/",
+      "finding": "Antigravity CLI with Gemini 4 Carbon high resolved 64.5% ±3.2 points. Results measure this model and harness together."
+    },
+    {
+      "id": "terminal-bench-neon",
+      "profile": "coding",
+      "family": "Google",
+      "model": "gemini-4-neon-xhigh",
+      "points": 3,
+      "title": "Gemini 4 Neon on Terminal-Bench 4.1",
+      "url": "https://www.tbench.ai/",
+      "finding": "Antigravity CLI with Gemini 4 Neon xhigh resolved 61.2% ±2.8 points. Native benchmark tools differ from a supplied-text worker."
+    },
+    {
+      "id": "terminal-bench-grok",
+      "profile": "coding",
+      "family": "xAI",
+      "model": "grok-4.7",
+      "points": 0,
+      "title": "Grok 4.7 on Terminal-Bench 4.1",
+      "url": "https://www.tbench.ai/",
+      "finding": "Grok Build with Grok 4.7 xhigh resolved 38.8% ±3.6 points. The app's verified route is Grok 4.6, so this result does not set that route's weight."
+    },
+    {
+      "id": "vals-grok",
+      "profile": "general",
+      "family": "xAI",
+      "model": "grok-4.6",
+      "points": 0,
+      "title": "Grok 4.6 on Vals Index v2",
+      "url": "https://www.vals.ai/benchmarks/vals_index_v2",
+      "finding": "Vals reports 59.17% on its aggregate protocol. A composite result does not identify a specialty or measure the app's exact worker setup."
+    },
+    {
+      "id": "vals-neon-research",
+      "profile": "research",
+      "family": "Google",
+      "model": "gemini-4-neon-xhigh",
+      "points": 5,
+      "title": "Gemini 4 Neon in Vals Legal Research Bench",
+      "url": "https://www.vals.ai/comparison",
+      "qualifiers": ["legal", "case law", "statute", "legislation"],
+      "finding": "On 101 US legal research cases, Vals reports Neon at 56.25% ±3.45, Carbon at 55.77% ±3.45, and Opus 5.5 at 50.48% ±3.48. The prior is limited to legal research."
+    },
+    {
+      "id": "neon-chartography",
+      "profile": "visual-analysis",
+      "family": "Google",
+      "model": "gemini-4-neon-xhigh",
+      "points": 0,
+      "title": "Gemini 4 Neon, GPT-6.2 Sol and Opus 5.5 on Chartography",
+      "url": "https://storage.googleapis.com/deepmind-media/Model-Cards/Gemini-4-Neon-Model-Card.pdf#page=5",
+      "finding": "Google's model card reports 73.5% for Neon, 75.1% for GPT-6.2 Sol and 66.3% for Opus 5.5. The result measures chart reading with access to the visual input."
+    },
+    {
+      "id": "neon-video-lvbench",
+      "profile": "visual-analysis",
+      "family": "Google",
+      "model": "gemini-4-neon-xhigh",
+      "points": 3,
+      "title": "Gemini 4 Neon on long video understanding",
+      "url": "https://storage.googleapis.com/deepmind-media/Model-Cards/Gemini-4-Neon-Model-Card.pdf#page=5",
+      "qualifiers": ["video", "footage"],
+      "finding": "Google's model card reports LVBench at 89.0% for Neon, 87.6% for GPT-6.2 Sol and 83.7% for Opus 5.5. This weak prior is specific to video analysis and requires access to the media."
+    },
+    {
+      "id": "arena-generation",
+      "profile": "image-generation",
+      "family": "Google",
+      "model": "image-generator",
+      "points": 0,
+      "title": "Arena evaluates image generation as a separate capability",
+      "url": "https://arena.ai/leaderboard",
+      "finding": "Image generation and visual understanding have separate evaluations. The current text workers cannot inherit image-generator scores or permissions."
+    }
+  ]
+}
